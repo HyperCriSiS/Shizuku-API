@@ -4,7 +4,6 @@ import android.os.IBinder;
 import android.os.RemoteException;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import moe.shizuku.server.IShizukuApplication;
@@ -15,7 +14,7 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
     protected static final Logger LOGGER = new Logger("UserServiceRecord");
 
     private final ConfigMgr configManager;
-    private final List<ClientRecord> clientRecords = Collections.synchronizedList(new ArrayList<>());
+    private final List<ClientRecord> clientRecords = new ArrayList<>();
 
     public ClientManager(ConfigMgr configManager) {
         this.configManager = configManager;
@@ -26,7 +25,7 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
     }
 
     public List<ClientRecord> findClients(int uid) {
-        synchronized (this) {
+        synchronized (clientRecords) {
             List<ClientRecord> res = new ArrayList<>();
             for (ClientRecord clientRecord : clientRecords) {
                 if (clientRecord.uid == uid) {
@@ -38,9 +37,11 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
     }
 
     public ClientRecord findClient(int uid, int pid) {
-        for (ClientRecord clientRecord : clientRecords) {
-            if (clientRecord.pid == pid && clientRecord.uid == uid) {
-                return clientRecord;
+        synchronized (clientRecords) {
+            for (ClientRecord clientRecord : clientRecords) {
+                if (clientRecord.pid == pid && clientRecord.uid == uid) {
+                    return clientRecord;
+                }
             }
         }
         return null;
@@ -71,17 +72,26 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
         }
 
         IBinder binder = client.asBinder();
-        IBinder.DeathRecipient deathRecipient = () -> clientRecords.remove(clientRecord);
-        try {
-            binder.linkToDeath(deathRecipient, 0);
-        } catch (RemoteException e) {
-            LOGGER.w(e, "addClient: linkToDeath failed");
-            return null;
+        IBinder.DeathRecipient deathRecipient = () -> {
+            synchronized (clientRecords) {
+                clientRecords.remove(clientRecord);
+            }
+        };
+        synchronized (clientRecords) {
+            ClientRecord existing = findClient(uid, pid);
+            if (existing != null && existing.client.asBinder().isBinderAlive()) {
+                return existing;
+            }
+            clientRecords.remove(existing);
+            clientRecords.add(clientRecord);
+            try {
+                binder.linkToDeath(deathRecipient, 0);
+            } catch (RemoteException e) {
+                clientRecords.remove(clientRecord);
+                LOGGER.w(e, "addClient: linkToDeath failed");
+                return null;
+            }
+            return clientRecords.contains(clientRecord) ? clientRecord : null;
         }
-
-        clientRecords.add(clientRecord);
-        return clientRecord;
     }
 }
-
-

@@ -1,6 +1,8 @@
 package rikka.rish;
 
+import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
+import android.os.RemoteException;
 import android.util.Log;
 
 public class RishHost {
@@ -60,7 +62,10 @@ public class RishHost {
     private final int stderr;
     private int pid;
     private int ptmx;
-    private int exitCode = Integer.MAX_VALUE;
+    private boolean reaped;
+    static final int EXIT_PENDING = -2;
+    private volatile int exitCode = EXIT_PENDING;
+
 
     public RishHost(
             String[] args, String[] env, String dir,
@@ -80,6 +85,10 @@ public class RishHost {
      * Fork and execute, start transfer threads.
      */
     public void start() {
+        start(null, null);
+    }
+
+    void start(IBinder lifetime, Runnable onExit) {
         Log.d(TAG, "start");
 
 
@@ -96,7 +105,42 @@ public class RishHost {
         pid = result[0];
         ptmx = result[1];
 
-        new Thread(() -> exitCode = waitFor(pid)).start();
+        IBinder.DeathRecipient disconnect = () -> {
+            synchronized (this) {
+                if (!reaped) terminate(pid);
+            }
+        };
+        if (lifetime != null) {
+            try {
+                lifetime.linkToDeath(disconnect, 0);
+            } catch (RemoteException e) {
+                disconnect.binderDied();
+            }
+        }
+
+        new Thread(() -> {
+            boolean exited = awaitExit(pid);
+            synchronized (this) {
+                exitCode = exited ? waitFor(pid) : -1;
+                reaped = true;
+                if (ptmx != -1) {
+                    try {
+                        ParcelFileDescriptor.adoptFd(ptmx).close();
+                    } catch (java.io.IOException e) {
+                        Log.w(TAG, "Unable to close the terminal", e);
+                    }
+                    ptmx = -1;
+                }
+            }
+            if (lifetime != null) {
+                try {
+                    lifetime.unlinkToDeath(disconnect, 0);
+                } catch (java.util.NoSuchElementException ignored) {
+                    // The client died before the registration finished.
+                }
+            }
+            if (onExit != null) onExit.run();
+        }, "rish-reaper").start();
     }
 
     public int getPid() {
@@ -107,10 +151,10 @@ public class RishHost {
         return exitCode;
     }
 
-    public void setWindowSize(long size) {
+    public synchronized void setWindowSize(long size) {
         Log.d(TAG, "setWindowSize");
 
-        setWindowSize(ptmx, size);
+        if (ptmx != -1) setWindowSize(ptmx, size);
     }
 
     private static native int[] start(
@@ -121,5 +165,9 @@ public class RishHost {
 
     private static native void setWindowSize(int ptmx, long size);
 
+    private static native boolean awaitExit(int pid);
+
     private static native int waitFor(int pid);
+
+    private static native void terminate(int pid);
 }

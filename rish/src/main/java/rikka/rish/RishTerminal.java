@@ -1,7 +1,9 @@
 package rikka.rish;
 
+import android.os.Binder;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
@@ -30,13 +32,15 @@ public class RishTerminal {
         FileDescriptors.closeSilently(fileDescriptor[i]);
     }
 
+    private final Binder lifetime = new Binder();
     private final String[] argv;
     private final byte tty;
     private FileDescriptor[] stdin;
     private FileDescriptor[] stdout;
     private FileDescriptor[] stderr;
     private int ttyFd = -1;
-    private int exitCode;
+    private volatile int exitCode;
+    private boolean finished;
 
     public RishTerminal(String[] argv) throws ErrnoException, RemoteException {
         this.argv = argv;
@@ -58,6 +62,7 @@ public class RishTerminal {
 
         String dir = new File("").getAbsolutePath();
 
+        boolean created = false;
         try {
             data.writeInterfaceToken(RishConfig.getInterfaceToken());
             data.writeByte(tty);
@@ -65,15 +70,23 @@ public class RishTerminal {
             data.writeFileDescriptor(stdin[0]);
             stdout = Os.pipe();
             data.writeFileDescriptor(stdout[1]);
-            if ((tty & RishConstants.ATTY_ERR) == 0) {
+            boolean stderrIsTty = (tty & RishConstants.ATTY_ERR) != 0;
+            boolean stdoutIsTty = (tty & RishConstants.ATTY_OUT) != 0;
+            if (!stderrIsTty) {
                 stderr = Os.pipe();
                 data.writeFileDescriptor(stderr[1]);
             }
             data.writeStringArray(argv);
             data.writeStringArray(env);
             data.writeString(dir);
-            RishConfig.getBinder().transact(RishConfig.getTransactionCode(RishConfig.TRANSACTION_createHost), data, reply, 0);
-            reply.readException();
+            if (stderrIsTty && !stdoutIsTty) {
+                // Older servers can still read the original createHost fields.
+                stderr = Os.pipe();
+                data.writeFileDescriptor(stderr[1]);
+            }
+            data.writeStrongBinder(lifetime);
+            transact(RishConfig.TRANSACTION_createHost, data, reply);
+            created = true;
         } finally {
             data.recycle();
             reply.recycle();
@@ -81,28 +94,41 @@ public class RishTerminal {
             closeFd(stdin, 0);
             closeFd(stdout, 1);
             closeFd(stderr, 1);
+            if (!created) {
+                closeFd(stdin, 1);
+                closeFd(stdout, 0);
+                closeFd(stderr, 0);
+            }
         }
     }
 
     public void start() {
         Log.d(TAG, "start");
 
-        ttyFd = start(tty, getFd(stdin, 1), getFd(stdout, 0), getFd(stdout, 0));
+        ttyFd = start(tty, getFd(stdin, 1), getFd(stdout, 0), getFd(stderr, 0));
 
         if (ttyFd != -1) {
-            new Thread(() -> {
-                while (true) {
-                    Log.d(TAG, "waitForWindowSizeChange");
-
-                    try {
+            Thread resize = new Thread(() -> {
+                try {
+                    while (true) {
                         long size = waitForWindowSizeChange(ttyFd);
+                        if (size == -1) return;
                         setWindowSize(size);
-                    } catch (Throwable e) {
-                        Log.w(TAG, Log.getStackTraceString(e));
                     }
+                } catch (RemoteException e) {
+                    Log.w(TAG, "Unable to resize the remote terminal", e);
                 }
-            }).start();
+            }, "rish-resize");
+            resize.setDaemon(true);
+            resize.start();
         }
+    }
+
+    private static void transact(int transaction, Parcel data, Parcel reply) throws RemoteException {
+        if (!RishConfig.getBinder().transact(RishConfig.getTransactionCode(transaction), data, reply, 0)) {
+            throw new RemoteException("Unsupported rish transaction: " + transaction);
+        }
+        reply.readException();
     }
 
     private void setWindowSize(long size) throws RemoteException {
@@ -114,8 +140,7 @@ public class RishTerminal {
         try {
             data.writeInterfaceToken(RishConfig.getInterfaceToken());
             data.writeLong(size);
-            RishConfig.getBinder().transact(RishConfig.getTransactionCode(RishConfig.TRANSACTION_setWindowSize), data, null, 0);
-            reply.readException();
+            transact(RishConfig.TRANSACTION_setWindowSize, data, reply);
         } finally {
             data.recycle();
             reply.recycle();
@@ -130,8 +155,7 @@ public class RishTerminal {
 
         try {
             data.writeInterfaceToken(RishConfig.getInterfaceToken());
-            RishConfig.getBinder().transact(RishConfig.getTransactionCode(RishConfig.TRANSACTION_getExitCode), data, null, 0);
-            reply.readException();
+            transact(RishConfig.TRANSACTION_getExitCode, data, reply);
             return reply.readInt();
         } finally {
             data.recycle();
@@ -139,16 +163,23 @@ public class RishTerminal {
         }
     }
 
-    public int waitFor() {
+    public synchronized int waitFor() {
+        if (finished) return exitCode;
         Log.d(TAG, "waitFor");
 
         waitForProcessExit();
         try {
-            exitCode = requestExitCode();
-        } catch (Throwable e) {
-            Log.w(TAG, Log.getStackTraceString(e));
+            int result = requestExitCode();
+            while (result == RishHost.EXIT_PENDING || result == Integer.MAX_VALUE) {
+                SystemClock.sleep(50);
+                result = requestExitCode();
+            }
+            exitCode = result;
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to read the remote exit status", e);
             exitCode = -1;
         }
+        finished = true;
         return exitCode;
     }
 

@@ -5,10 +5,16 @@
 #include <cstdlib>
 #include <android/log.h>
 #include <pthread.h>
+#include <poll.h>
+#include <signal.h>
 #include "logging.h"
 #include "pts.h"
 
-static pthread_mutex_t mutex, winch_mutex;
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t output_finished = PTHREAD_COND_INITIALIZER;
+static int remaining_outputs;
+static int resize_pipe[2] = {-1, -1};
+static volatile sig_atomic_t resize_write_fd = -1;
 static struct termios old_stdin{};
 static int tty_in_raw = 0;
 
@@ -33,13 +39,6 @@ static jbyte RishTerminal_prepare(JNIEnv *env, jclass clazz) {
     LOGD("istty stdin %d stdout %d stderr %d", (atty & ATTY_IN) ? 1 : 0, (atty & ATTY_OUT) ? 1 : 0,
          (atty & ATTY_ERR) ? 1 : 0);
 
-    if (atty & ATTY_OUT) {
-        sigset_t winch;
-        sigemptyset(&winch);
-        sigaddset(&winch, SIGWINCH);
-        pthread_sigmask(SIG_BLOCK, &winch, nullptr);
-    }
-
     return atty;
 }
 
@@ -61,74 +60,78 @@ static jint RishTerminal_start(
         tty_fd = -1;
     }
 
-    if (tty == ATTY_ALL) {
-        if (make_tty_raw(tty_fd, old_stdin) == 0) {
-            tty_in_raw = 1;
+    if (tty_fd != -1 && pipe2(resize_pipe, O_NONBLOCK | O_CLOEXEC) == 0) {
+        resize_write_fd = resize_pipe[1];
+        struct sigaction action{};
+        action.sa_handler = [](int) {
+            int saved_errno = errno;
+            const char event = 1;
+            if (resize_write_fd >= 0) write(resize_write_fd, &event, sizeof(event));
+            errno = saved_errno;
+        };
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGWINCH, &action, nullptr) == 0) {
+            const char event = 1;
+            write(resize_pipe[1], &event, sizeof(event));
+        } else {
+            resize_write_fd = -1;
         }
     }
 
-    if (pthread_mutex_lock(&mutex) != 0) {
-        PLOGE("pthread_mutex_lock");
+    if (tty == ATTY_ALL && make_tty_raw(tty_fd, old_stdin) == 0) {
+        tty_in_raw = 1;
     }
 
-    auto called = std::make_shared<std::atomic_bool>(false);
-    auto func = [=]() {
-        if (called->exchange(true)) {
-            return;
-        }
-
-        LOGI("remote exit");
-
-        if (tty_in_raw) {
-            if (restore_fd(tty_fd, old_stdin) == 0) {
-                tty_in_raw = 0;
+    pthread_mutex_lock(&mutex);
+    remaining_outputs = stderr_pipe == -1 ? 1 : 2;
+    pthread_mutex_unlock(&mutex);
+    auto on_output_finished = [tty_fd]() {
+        pthread_mutex_lock(&mutex);
+        if (--remaining_outputs == 0) {
+            if (tty_in_raw && restore_fd(tty_fd, old_stdin) == 0) tty_in_raw = 0;
+            pthread_cond_broadcast(&output_finished);
+            if (resize_write_fd >= 0) {
+                const char event = 1;
+                write(resize_write_fd, &event, sizeof(event));
             }
         }
-
-        if (pthread_mutex_unlock(&mutex) != 0) {
-            PLOGE("pthread_mutex_unlock");
-        }
+        pthread_mutex_unlock(&mutex);
     };
 
-    transfer_async(STDIN_FILENO, stdin_pipe/*, func*/);
-    transfer_async(stdout_pipe, STDOUT_FILENO, func);
-    if (!err_tty) {
-        transfer_async(stderr_pipe, STDERR_FILENO/*, func*/);
+    bool started = transfer_async(STDIN_FILENO, stdin_pipe, nullptr, false, true);
+    started = transfer_async(stdout_pipe, STDOUT_FILENO, on_output_finished, true, false) && started;
+    if (stderr_pipe != -1) {
+        started = transfer_async(stderr_pipe, STDERR_FILENO, on_output_finished, true, false) && started;
     }
-
-    auto sigwinch_handler = [](int sig) {
-        if (pthread_mutex_unlock(&winch_mutex) != 0) {
-            PLOGE("pthread_mutex_unlock");
-        }
-    };
-
-    signal(SIGWINCH, sigwinch_handler);
-
-    return tty_fd;
+    if (!started) {
+        pthread_mutex_lock(&mutex);
+        if (tty_in_raw && restore_fd(tty_fd, old_stdin) == 0) tty_in_raw = 0;
+        pthread_mutex_unlock(&mutex);
+        env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), "Unable to start terminal relays");
+    }
+    return resize_write_fd >= 0 ? tty_fd : -1;
 }
 
 static jlong RishTerminal_waitForWindowSizeChange(JNIEnv *env, jclass clazz, jint fd) {
-    if (pthread_mutex_lock(&winch_mutex) != 0) {
-        PLOGE("pthread_mutex_lock");
-    }
+    pollfd resize{resize_pipe[0], POLLIN, 0};
+    if (TEMP_FAILURE_RETRY(poll(&resize, 1, -1)) <= 0) return -1;
 
-    return (jlong) getWindowSize(fd);
+    char events[64];
+    while (TEMP_FAILURE_RETRY(read(resize.fd, events, sizeof(events))) > 0) {}
+
+    pthread_mutex_lock(&mutex);
+    bool finished = remaining_outputs == 0;
+    pthread_mutex_unlock(&mutex);
+    return finished ? -1 : (jlong) getWindowSize(fd);
 }
 
 static void RishTerminal_waitForProcessExit(JNIEnv *env, jclass clazz) {
-    if (pthread_mutex_lock(&mutex) != 0) {
-        PLOGE("pthread_mutex_lock");
-    }
-
-    if (pthread_mutex_unlock(&mutex) != 0) {
-        PLOGE("pthread_mutex_unlock");
-    }
+    pthread_mutex_lock(&mutex);
+    while (remaining_outputs != 0) pthread_cond_wait(&output_finished, &mutex);
+    pthread_mutex_unlock(&mutex);
 }
 
 int rikka_rish_RishTerminal_registerNatives(JNIEnv *env) {
-    pthread_mutex_init(&mutex, nullptr);
-    pthread_mutex_init(&winch_mutex, nullptr);
-
     auto clazz = env->FindClass("rikka/rish/RishTerminal");
     JNINativeMethod methods[] = {
             {"prepare",                 "()B",     (void *) RishTerminal_prepare},
