@@ -10,21 +10,25 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.lang.ref.WeakReference;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 public abstract class RishService {
 
     private static final String TAG = "RishService";
 
-    private static final Map<Integer, RishHost> HOSTS = new HashMap<>();
+    private static final ConcurrentHashMap<Integer, RishHost> HOSTS = new ConcurrentHashMap<>();
+    private static final ScheduledThreadPoolExecutor EXPIRY = new ScheduledThreadPoolExecutor(1);
 
     private static final boolean IS_ROOT = Os.getuid() == 0;
 
     private void createHost(
             String[] args, String[] env, String dir,
             byte tty,
-            ParcelFileDescriptor stdin, ParcelFileDescriptor stdout, ParcelFileDescriptor stderr) {
+            ParcelFileDescriptor stdin, ParcelFileDescriptor stdout, ParcelFileDescriptor stderr,
+            IBinder lifetime) {
 
         int callingPid = Binder.getCallingPid();
 
@@ -49,10 +53,13 @@ public abstract class RishService {
         }
 
         RishHost host = new RishHost(args, env, dir, tty, stdin, stdout, stderr);
-        host.start();
-        Log.d(TAG, "Forked " + host.getPid());
-
+        WeakReference<RishHost> reference = new WeakReference<>(host);
+        host.start(lifetime, () -> EXPIRY.schedule(() -> {
+            RishHost expired = reference.get();
+            if (expired != null) HOSTS.remove(callingPid, expired);
+        }, 5, TimeUnit.MINUTES));
         HOSTS.put(callingPid, host);
+        Log.d(TAG, "Forked " + host.getPid());
     }
 
     private void setWindowSize(long size) {
@@ -76,7 +83,11 @@ public abstract class RishService {
             return -1;
         }
 
-        return host.getExitCode();
+        int result = host.getExitCode();
+        if (result != RishHost.EXIT_PENDING && !HOSTS.remove(callingPid, host)) {
+            return -1;
+        }
+        return result;
     }
 
     public abstract void enforceCallingPermission(String func);
@@ -99,13 +110,18 @@ public abstract class RishService {
             byte tty = data.readByte();
             stdin = data.readFileDescriptor();
             stdout = data.readFileDescriptor();
-            if ((tty & RishConstants.ATTY_ERR) == 0) {
+            boolean stderrIsTty = (tty & RishConstants.ATTY_ERR) != 0;
+            if (!stderrIsTty) {
                 stderr = data.readFileDescriptor();
             }
             String[] args = data.createStringArray();
             String[] env = data.createStringArray();
             String dir = data.readString();
-            createHost(args, env, dir, tty, stdin, stdout, stderr);
+            if (stderrIsTty && (tty & RishConstants.ATTY_OUT) == 0 && data.dataAvail() > 0) {
+                stderr = data.readFileDescriptor();
+            }
+            IBinder lifetime = data.dataAvail() > 0 ? data.readStrongBinder() : null;
+            createHost(args, env, dir, tty, stdin, stdout, stderr, lifetime);
             reply.writeNoException();
             return true;
         } else if (code == RishConfig.getTransactionCode(RishConfig.TRANSACTION_setWindowSize)) {

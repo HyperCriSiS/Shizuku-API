@@ -83,7 +83,7 @@ public abstract class UserServiceManager {
             UserServiceRecord record = getUserServiceRecordLocked(key);
             if (record == null) return 1;
             if (remove) {
-                removeUserServiceLocked(record);
+                removeUserServiceLocked(record, packageName);
             } else {
                 record.callbacks.unregister(conn);
             }
@@ -91,11 +91,15 @@ public abstract class UserServiceManager {
         return 0;
     }
 
-    private void removeUserServiceLocked(UserServiceRecord record) {
-        if (userServiceRecords.values().remove(record)) {
-            record.destroy();
-            onUserServiceRecordRemoved(record);
+    private void removeUserServiceLocked(UserServiceRecord record, String packageName) {
+        if (!userServiceRecords.values().remove(record)) return;
+        List<UserServiceRecord> records = packageUserServiceRecords.get(packageName);
+        if (records != null) {
+            records.remove(record);
+            if (records.isEmpty()) packageUserServiceRecords.remove(packageName);
         }
+        record.destroy();
+        onUserServiceRecordRemoved(record);
     }
 
     public int addUserService(IShizukuServiceConnection conn, Bundle options, int callingApiVersion) {
@@ -169,6 +173,7 @@ public abstract class UserServiceManager {
     private UserServiceRecord createUserServiceRecordIfNeededLocked(
             UserServiceRecord record, String key, int versionCode, boolean daemon, PackageInfo packageInfo) {
 
+        String packageName = packageInfo.packageName;
         if (record != null) {
             if (record.versionCode != versionCode) {
                 LOGGER.v("Remove service record %s (%s) because version code not matched (old=%d, new=%d)", key, record.token, record.versionCode, versionCode);
@@ -183,7 +188,7 @@ public abstract class UserServiceManager {
                 return record;
             }
 
-            removeUserServiceLocked(record);
+            removeUserServiceLocked(record, packageName);
         }
 
         record = new UserServiceRecord(versionCode, daemon) {
@@ -191,12 +196,11 @@ public abstract class UserServiceManager {
             @Override
             public void removeSelf() {
                 synchronized (UserServiceManager.this) {
-                    removeUserServiceLocked(this);
+                    removeUserServiceLocked(this, packageName);
                 }
             }
         };
 
-        String packageName = packageInfo.packageName;
         List<UserServiceRecord> list = packageUserServiceRecords.get(packageName);
         if (list == null) {
             list = Collections.synchronizedList(new ArrayList<>());
@@ -276,13 +280,13 @@ public abstract class UserServiceManager {
     }
 
     public void removeUserServicesForPackage(String packageName) {
-        List<UserServiceRecord> list = packageUserServiceRecords.get(packageName);
-        if (list != null) {
-            for (UserServiceRecord record : list) {
-                record.removeSelf();
+        synchronized (this) {
+            List<UserServiceRecord> records = packageUserServiceRecords.remove(packageName);
+            if (records == null) return;
+            for (UserServiceRecord record : records) {
+                removeUserServiceLocked(record, packageName);
                 LOGGER.i("Remove user service %s for package %s", record.token, packageName);
             }
-            packageUserServiceRecords.remove(packageName);
         }
     }
 
