@@ -993,7 +993,6 @@ public class Shizuku {
         }
     }
 
-    @RestrictTo(LIBRARY_GROUP_PREFIX)
     /**
      * The Tsuyu extension of the server, see {@link TsuyuConstants}.
      *
@@ -1012,6 +1011,7 @@ public class Shizuku {
         }
     }
 
+    @RestrictTo(LIBRARY_GROUP_PREFIX)
     public static int getServerPatchVersion() {
         return serverPatchVersion;
     }
