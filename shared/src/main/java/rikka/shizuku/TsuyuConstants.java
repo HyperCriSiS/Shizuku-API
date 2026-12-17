@@ -47,7 +47,7 @@ public class TsuyuConstants {
     public static final int SCOPE_PACKAGES = 1 << 3;
     /** setAppOpMode. */
     public static final int SCOPE_APP_OPS = 1 << 4;
-    /** grantRuntimePermission and revokeRuntimePermission. */
+    /** grantRuntimePermission and revokeRuntimePermission, for runtime permissions. Other permissions also need {@link #SCOPE_SHELL}. */
     public static final int SCOPE_PERMISSIONS = 1 << 5;
     /** putSetting. */
     public static final int SCOPE_SETTINGS = 1 << 6;
