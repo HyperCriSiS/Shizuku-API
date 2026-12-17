@@ -12,6 +12,9 @@ interface ITsuyuService {
     /** What this server supports on this device, see the CAPABILITY keys. */
     Bundle getCapabilities() = 1;
 
+    /** How the server was started and how long it can be expected to run, see the START keys. */
+    Bundle getStartInfo() = 2;
+
     // Operations. Each returns a RESULT value and takes FLAG values, of which FLAG_DRY_RUN checks
     // everything and changes nothing. None of them works on Tsuyu itself.
 

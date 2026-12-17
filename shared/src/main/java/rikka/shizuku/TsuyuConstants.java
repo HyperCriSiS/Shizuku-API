@@ -20,6 +20,21 @@ public class TsuyuConstants {
     /** int: the SCOPE values the user left to the calling app. */
     public static final String CAPABILITY_SCOPES = "tsuyu:scopes";
 
+    // getStartInfo
+    /** int: a START_MODE value. */
+    public static final String START_MODE = "tsuyu:start-mode";
+    /** The server runs as root and stays until the device restarts. */
+    public static final int START_MODE_ROOT = 0;
+    /**
+     * The server was started through adb. It ends when the device restarts and can end when debugging is
+     * turned off or adb restarts, which with wireless debugging also happens when the Wi-Fi network changes.
+     */
+    public static final int START_MODE_ADB = 1;
+    /** long: the milliseconds the server has been running. */
+    public static final String START_UPTIME = "tsuyu:start-uptime";
+    /** long: the milliseconds without use after which the server stops itself, 0 if it does not. */
+    public static final String START_IDLE_TIMEOUT = "tsuyu:start-idle-timeout";
+
     // Scopes: the parts of its access the user can take from an app. A call outside of them throws a
     // SecurityException. An app that may start processes or user services runs its own code with the
     // identity of the server, so the other scopes limit it only where these two are taken.
