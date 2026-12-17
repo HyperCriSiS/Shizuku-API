@@ -137,6 +137,14 @@ public abstract class Service<
         enforceCallingPermission("transactRemote");
 
         IBinder targetBinder = data.readStrongBinder();
+        // A binder of this process would be called directly, as the server itself: no client record, no
+        // scopes, and the manager check would pass by the pid. Apps only ever need binders of other processes.
+        if (targetBinder instanceof Binder) {
+            String msg = "Permission Denial: transactRemote from pid=" + Binder.getCallingPid()
+                    + " targets a binder of the server";
+            LOGGER.w(msg);
+            throw new SecurityException(msg);
+        }
         int targetCode = data.readInt();
         int targetFlags;
 
