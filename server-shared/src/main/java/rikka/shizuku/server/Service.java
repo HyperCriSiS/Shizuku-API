@@ -133,6 +133,12 @@ public abstract class Service<
         }
     }
 
+    /**
+     * Descriptor of the binder the manager hands to a server that has to prove itself. The server calls
+     * it with its own identity, and {@link #transactRemote} never does so for an app.
+     */
+    public static final String PROOF_DESCRIPTOR = "moe.shizuku.privileged.api.ServerProof";
+
     public final void transactRemote(Parcel data, Parcel reply, int flags) throws RemoteException {
         enforceCallingPermission("transactRemote");
 
@@ -142,6 +148,14 @@ public abstract class Service<
         if (targetBinder instanceof Binder) {
             String msg = "Permission Denial: transactRemote from pid=" + Binder.getCallingPid()
                     + " targets a binder of the server";
+            LOGGER.w(msg);
+            throw new SecurityException(msg);
+        }
+        // The manager knows the server by a call on a binder with this descriptor, so no app gets one made.
+        // The descriptor comes from the process that owns the binder, which the caller can't change.
+        if (PROOF_DESCRIPTOR.equals(targetBinder.getInterfaceDescriptor())) {
+            String msg = "Permission Denial: transactRemote from pid=" + Binder.getCallingPid()
+                    + " targets the server proof of the manager";
             LOGGER.w(msg);
             throw new SecurityException(msg);
         }
