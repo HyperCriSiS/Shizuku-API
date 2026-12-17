@@ -45,4 +45,7 @@ interface IShizukuService {
     int getFlagsForUid(int uid, int mask) = 105;
 
     void updateFlagsForUid(int uid, int mask, int value) = 106;
+
+    /** An ITsuyuService. Servers without the Tsuyu extension do not know this call. */
+    IBinder getTsuyuService() = 107;
  }

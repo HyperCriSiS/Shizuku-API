@@ -32,6 +32,7 @@ import java.util.Objects;
 
 import moe.shizuku.server.IShizukuApplication;
 import moe.shizuku.server.IShizukuService;
+import moe.shizuku.server.ITsuyuService;
 
 public class Shizuku {
 
@@ -993,6 +994,24 @@ public class Shizuku {
     }
 
     @RestrictTo(LIBRARY_GROUP_PREFIX)
+    /**
+     * The Tsuyu extension of the server, see {@link TsuyuConstants}.
+     *
+     * @return null if the server has none, as other Shizuku servers and older versions of Tsuyu
+     * @throws SecurityException if the app is not allowed to use the server
+     */
+    @Nullable
+    public static ITsuyuService getTsuyuService() {
+        try {
+            return ITsuyuService.Stub.asInterface(requireService().getTsuyuService());
+        } catch (SecurityException e) {
+            throw e;
+        } catch (Throwable e) {
+            // A server that does not know the call.
+            return null;
+        }
+    }
+
     public static int getServerPatchVersion() {
         return serverPatchVersion;
     }
