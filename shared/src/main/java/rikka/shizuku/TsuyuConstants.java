@@ -17,6 +17,29 @@ public class TsuyuConstants {
     public static final String CAPABILITY_OPS = "tsuyu:ops";
     /** int array: the event streams that work on this device. */
     public static final String CAPABILITY_EVENTS = "tsuyu:events";
+    /** int: the SCOPE values the user left to the calling app. */
+    public static final String CAPABILITY_SCOPES = "tsuyu:scopes";
+
+    // Scopes: the parts of its access the user can take from an app. A call outside of them throws a
+    // SecurityException. An app that may start processes or user services runs its own code with the
+    // identity of the server, so the other scopes limit it only where these two are taken.
+    /** System services through the binder wrapper. The user can also name the services. */
+    public static final int SCOPE_BINDER = 1;
+    /** Processes and the shell. */
+    public static final int SCOPE_SHELL = 1 << 1;
+    public static final int SCOPE_USER_SERVICE = 1 << 2;
+    /** setAppEnabled, setPackagesSuspended and forceStop. */
+    public static final int SCOPE_PACKAGES = 1 << 3;
+    /** setAppOpMode. */
+    public static final int SCOPE_APP_OPS = 1 << 4;
+    /** grantRuntimePermission and revokeRuntimePermission. */
+    public static final int SCOPE_PERMISSIONS = 1 << 5;
+    /** putSetting. */
+    public static final int SCOPE_SETTINGS = 1 << 6;
+    /** {@link #EVENT_PACKAGES}. */
+    public static final int SCOPE_EVENT_PACKAGES = 1 << 7;
+    /** {@link #EVENT_APP_OPS}. */
+    public static final int SCOPE_EVENT_APP_OPS = 1 << 8;
 
     // Operations
     /** Check everything, also whether the device supports the operation, and change nothing. */
