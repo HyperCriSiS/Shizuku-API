@@ -1,5 +1,7 @@
 package moe.shizuku.server;
 
+import moe.shizuku.server.ITsuyuEventListener;
+
 /**
  * The Tsuyu extension of the Shizuku API, from IShizukuService.getTsuyuService. Only for apps the user
  * has allowed. Frozen: a method never changes its id or its parameters, new methods get new ids. The
@@ -33,4 +35,14 @@ interface ITsuyuService {
 
     /** Only for the few settings the server lists, see TsuyuConstants.SETTING_NAMESPACE_GLOBAL. */
     int putSetting(String namespace, String key, String value, int userId, int flags) = 40;
+
+    // Events. The listeners of an app end with its process and with its grant.
+
+    /**
+     * @param stream an EVENT value
+     * @return a RESULT value: RESULT_UNSUPPORTED where the device has no such stream
+     */
+    int addEventListener(int stream, ITsuyuEventListener listener) = 50;
+
+    void removeEventListener(int stream, ITsuyuEventListener listener) = 51;
 }

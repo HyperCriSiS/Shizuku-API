@@ -37,4 +37,23 @@ public class TsuyuConstants {
      * transition_animation_scale and animator_duration_scale, with a number from 0 to 10.
      */
     public static final String SETTING_NAMESPACE_GLOBAL = "global";
+
+    // Events
+    /** Apps were added, removed, changed or suspended. Android 14 and later. */
+    public static final int EVENT_PACKAGES = 1;
+    /** The mode of an app op changed. */
+    public static final int EVENT_APP_OPS = 2;
+
+    /** String, {@link #EVENT_PACKAGES}: the action of the broadcast the system sends for the change. */
+    public static final String EVENT_ACTION = "tsuyu:action";
+    /** String: the package, missing if the event is for several packages or for a whole UID. */
+    public static final String EVENT_PACKAGE = "tsuyu:package";
+    /** String array, {@link #EVENT_PACKAGES}: the packages of an event for several of them. */
+    public static final String EVENT_PACKAGES_LIST = "tsuyu:packages";
+    /** int: the UID, -1 if unknown. */
+    public static final String EVENT_UID = "tsuyu:uid";
+    /** boolean, {@link #EVENT_PACKAGES}: the package is being replaced by an update. */
+    public static final String EVENT_REPLACING = "tsuyu:replacing";
+    /** String, {@link #EVENT_APP_OPS}: the name of the op as "appops" prints it, as setAppOpMode takes it. */
+    public static final String EVENT_OP = "tsuyu:op";
 }
