@@ -1,32 +1,69 @@
-# Shizuku-API
+# Shizuku-API for Tsuyu
 
-Shizuku API is the API provided by [Shizuku](https://github.com/RikkaApps/Shizuku) and [Sui](https://github.com/RikkaApps/Sui). With Shizuku API, you can call your Java/JNI code with root/shell (ADB) identity.
+**The Shizuku API with fixes and the optional Tsuyu extension, as used by [Tsuyu](https://github.com/HyperCriSiS/Tsuyu).**
 
-## Requirements
+[![License](https://img.shields.io/github/license/HyperCriSiS/Shizuku-API)](LICENSE)
+[![Tsuyu](https://img.shields.io/github/v/release/HyperCriSiS/Tsuyu?label=Tsuyu)](https://github.com/HyperCriSiS/Tsuyu/releases/latest)
+
+This is a fork of the Shizuku API by [RikkaApps](https://github.com/RikkaApps/Shizuku-API), by way of
+[thedjchi](https://github.com/thedjchi/Shizuku-API). The Shizuku API itself stays compatible: an app
+built against it works with Shizuku, Sui and Tsuyu alike. This fork adds:
+
+- Fixes from an audit of the Binder and `rish` code, and a server that refuses transactions aimed at
+  its own binders.
+- The **Tsuyu extension**, an optional set of typed operations on top of the Shizuku API.
+
+## 🧩 Tsuyu extension
+
+On a Tsuyu server, apps can use ready-made operations instead of calling hidden Android APIs
+themselves. Tsuyu keeps them working across Android versions, and the user can allow or take away
+each group of them per app.
+
+- **Apps:** enable or disable, suspend, force stop, hide, switch single components.
+- **Install:** install or update from APK files, uninstall for the user, bring back a preinstalled app.
+- **Data:** clear the data or the cache of an app.
+- **Permissions and app ops:** grant or revoke runtime permissions, set app op modes.
+- **Events:** get told about package and app op changes instead of polling.
+- **Capabilities and start info:** what works on this device, and how the server was started.
+
+Everything lives in `rikka.shizuku.Tsuyu` and `rikka.shizuku.TsuyuConstants`. On plain Shizuku the
+helpers return safe defaults, so an app keeps its own Shizuku code as the fallback. The full guide is
+in the [Tsuyu developer docs](https://github.com/HyperCriSiS/Tsuyu/blob/master/docs/developer-api.md).
+
+> [!NOTE]
+> The fork is not published as a library yet. Tsuyu builds it from source as a submodule.
+
+## 📖 Shizuku API guide
+
+The rest of this page is the guide of the upstream project. With Shizuku API, you can call your
+Java/JNI code with root/shell (ADB) identity, on [Shizuku](https://github.com/RikkaApps/Shizuku),
+[Sui](https://github.com/RikkaApps/Sui) and Tsuyu.
+
+### Requirements
 
 To use Shizuku APIs, you need to guide the user to install Shizuku or Sui first. Both of them require Android 6.0+.
 
-### Shizuku
+#### Shizuku
 
 Shizuku is a standard Android application. You can guide the users to download Shizuku from https://shizuku.rikka.app/download/. Shizuku works for both rooted and non-rooted devices.
 
 On non-rooted devices, Shizuku needs to be manually restarted with adb every time on boot. Before Android 11, a computer is required to run adb. Android 11 and above have built-in wireless debugging support, and users can start Shizuku directly on the device.
 
-### Sui
+#### Sui
 
 Sui is a [Magisk](https://github.com/topjohnwu/Magisk) module. Magisk requires an unlocked bootloader.
 
 No additional setup is required except for the installation. You can guide the rooted users (searching `su` in `PATH` is enough) to download Sui from Magisk or https://github.com/RikkaApps/Sui.
 
-## Demo
+### Demo
 
 A demo project is provided. See [demo](https://github.com/RikkaApps/Shizuku-API/tree/master/demo) for more.
 
-## Guide
+### Guide
 
 I'll say the difficult words first, using Shizuku APIs is similar to framework or system app development, some experience in developing common applications may not be enough. You have to get used to digging into Android source code to find out how things work, [cs.android.com](https://cs.android.com) and AndroidXref sites will be your best friend.
 
-### Add dependency
+#### Add dependency
 
 ![Maven Central](https://img.shields.io/maven-central/v/dev.rikka.shizuku/api)
 
@@ -38,7 +75,7 @@ implementation "dev.rikka.shizuku:api:$shizuku_version"
 implementation "dev.rikka.shizuku:provider:$shizuku_version"
 ```
 
-### Acquire the Binder
+#### Acquire the Binder
 
 The first step is to acquire the Binder from Shizuku or Sui.
 
@@ -46,7 +83,7 @@ The first step is to acquire the Binder from Shizuku or Sui.
 
 The steps to get a Binder from Sui and Shizuku are different.
 
-#### Sui
+##### Sui
 
 Call `Sui.init(packageName)` before using `Shizuku` class. This method only needs to be called once. If this method returns true, means Sui is installed and available.
 
@@ -54,7 +91,7 @@ For multi-process applications, call this method in every process that needs to 
 
 Note, request the binder for Sui only requires two times of binder IPC, this is significantly cheaper than initialize Shizuku which uses `ContentProvider`. `Sui.init(packageName)` can be used in main thread, you don't need to worry about performance.
 
-#### Shizuku
+##### Shizuku
 
 Add `ShizukuProvider` to `AndroidManifest.xml`.
 
@@ -74,7 +111,7 @@ For multi-process applications, you need to call `ShizukuProvider.enableMultiPro
 
 Starting from v12.1.0, Sui is initialized automatically in `ShizukuProvider`. You can opt-out this behavior by calling `ShizukuProvider#disableAutomaticSuiInitialization()` before `ShizukuProvider#onCreate()` is called. Unless there are special reasons, apps that support Shizuku should also support Sui, otherwise it will cause user confusion.
 
-### Request permission
+#### Request permission
 
 Requesting permission is similar to [requesting runtime permissions](https://developer.android.com/training/permissions/requesting).
 
@@ -122,7 +159,7 @@ private boolean checkPermission(int code) {
 }
 ```
 
-### Differents of the privilege betweent ADB and ROOT
+#### Differents of the privilege betweent ADB and ROOT
 
 Shizuku can be started with ADB or ROOT, and Sui is a Magisk module, so the privilege could be ADB or ROOT. You can use `Shizuku#getUid()` to check your privilege, for ROOT it returns `0`, for ADB is `2000`.
 
@@ -132,13 +169,13 @@ What ADB can do is significantly different from ROOT:
 
 * In Linux world, the privilege is determined by Shell's uid, capabilities, SELinux context, etc. For example, Shell (ADB) cannot access other apps' data files `/data/user/0/<package>`.
 
-### Remote binder call
+#### Remote binder call
 
 This is a relatively simple way, but what you can do is limited to Binder calls. Therefore, this is only suitable for simple applications.
 
 Shizuku API provides `rikka.shizuku.ShizukuBinderWrapper` class which forward Binder calls to Shizuku service which has ADB or ROOT privilege.
 
-### UserService
+#### UserService
 
 User Service is like [Bound services](https://developer.android.com/guide/components/bound-services) which allows you to run Java or native codes (through JNI). The difference is that the service runs in a different process and as the identity (Linux UID) of root (UID 0) or shell (UID 2000, if the backend is Shizuku and user starts Shizuku with adb).
 
@@ -164,13 +201,13 @@ Be aware that, to let the service to use the latest code, "Run/Debug configurati
 
   Use `unbindUserService` method. However, the user service process will **NOT** be killed automatically. You need to implement a "destroy" method in your service. The transaction code for that method is `16777115` (use `16777114` in aidl). In this method, you can do some cleanup jobs and call `System.exit()` in the end.
 
-### The use of non-SDK interfaces
+#### The use of non-SDK interfaces
 
 For "Remote binder call", as the APIs are accessed from the app's process, you may need to use [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) or any ways you want to bypass restrictions on non-SDK interfaces.
 
 We also provides [HiddenApiRefinePlugin](https://github.com/RikkaApps/HiddenApiRefinePlugin) to help you to programing with hidden APIs conveniently.
 
-## Changelog
+## 📝 Changelog
 
 ### 13.1.5
 
@@ -238,7 +275,7 @@ We also provides [HiddenApiRefinePlugin](https://github.com/RikkaApps/HiddenApiR
 - Add `Shizuku#peekUserService` that allows you to check if a specific user service is running
 - Add `Shizuku.UserServiceArgs#daemon` that allows you to control if the user service should be run in the "Daemon mode"
 
-## Migration guide for existing applications use Shizuku pre-v11
+## 🔁 Migration guide for existing applications use Shizuku pre-v11
 <details>
   <summary>Click to expand</summary>
 
@@ -257,3 +294,7 @@ We also provides [HiddenApiRefinePlugin](https://github.com/RikkaApps/HiddenApiR
 - It's better to use check Sui with `Sui#isSui` before using Shizuku only methods in `ShizukuProvider`
 
 </details>
+
+## 📄 License
+
+MIT, like upstream. See [LICENSE](LICENSE).
