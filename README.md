@@ -31,8 +31,30 @@ Everything lives in `rikka.shizuku.Tsuyu` and `rikka.shizuku.TsuyuConstants`. On
 helpers return safe defaults, so an app keeps its own Shizuku code as the fallback. The full guide is
 in the [Tsuyu developer docs](https://github.com/HyperCriSiS/Tsuyu/blob/master/docs/developer-api.md).
 
-> [!NOTE]
-> The fork is not published as a library yet. Tsuyu builds it from source as a submodule.
+### Add the library
+
+The library is published on JitPack. Add the repository and use these artifacts instead of
+`dev.rikka.shizuku`:
+
+```groovy
+// settings.gradle
+dependencyResolutionManagement {
+    repositories {
+        maven { url "https://jitpack.io" }
+    }
+}
+```
+
+```groovy
+// app/build.gradle
+def tsuyu_api = "tsuyu-api-2.0"
+implementation "com.github.HyperCriSiS.Shizuku-API:api:$tsuyu_api"
+implementation "com.github.HyperCriSiS.Shizuku-API:provider:$tsuyu_api"
+```
+
+Use either these artifacts or `dev.rikka.shizuku`, never both: they contain the same classes. The
+Shizuku API in them stays compatible, so the app keeps working with Shizuku and Sui. The newest
+version is in the [tags](https://github.com/HyperCriSiS/Shizuku-API/tags).
 
 ## 📖 Shizuku API guide
 
