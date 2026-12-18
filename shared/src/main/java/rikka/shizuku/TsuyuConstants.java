@@ -4,7 +4,7 @@ package rikka.shizuku;
 public class TsuyuConstants {
 
     /** Raised whenever ITsuyuService gets new methods or values. */
-    public static final int API_VERSION = 1;
+    public static final int API_VERSION = 2;
 
     // getCapabilities
     /** int: {@link #API_VERSION} of the server. */
@@ -43,7 +43,7 @@ public class TsuyuConstants {
     /** Processes and the shell. */
     public static final int SCOPE_SHELL = 1 << 1;
     public static final int SCOPE_USER_SERVICE = 1 << 2;
-    /** setAppEnabled, setPackagesSuspended and forceStop. */
+    /** setAppEnabled, setPackagesSuspended, forceStop, and since API 2 setAppHidden and setComponentEnabled. */
     public static final int SCOPE_PACKAGES = 1 << 3;
     /** setAppOpMode. */
     public static final int SCOPE_APP_OPS = 1 << 4;
@@ -55,10 +55,16 @@ public class TsuyuConstants {
     public static final int SCOPE_EVENT_PACKAGES = 1 << 7;
     /** {@link #EVENT_APP_OPS}. */
     public static final int SCOPE_EVENT_APP_OPS = 1 << 8;
+    /** API 2: installPackage, uninstallPackage and installExistingPackage. */
+    public static final int SCOPE_INSTALL = 1 << 9;
+    /** API 2: clearAppData and clearAppCache. */
+    public static final int SCOPE_APP_DATA = 1 << 10;
 
     // Operations
     /** Check everything, also whether the device supports the operation, and change nothing. */
     public static final int FLAG_DRY_RUN = 1;
+    /** uninstallPackage: keep the data and the cache of the app, as "pm uninstall -k" does. */
+    public static final int FLAG_KEEP_DATA = 1 << 1;
 
     public static final int RESULT_OK = 0;
     /** This Android version has no known way to do it. Nothing was changed. */

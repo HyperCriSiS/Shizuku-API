@@ -2,6 +2,7 @@ package rikka.shizuku;
 
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 
 import androidx.annotation.NonNull;
@@ -15,7 +16,7 @@ import moe.shizuku.server.ITsuyuService;
  * <p>
  * Every method needs the Shizuku binder and the Shizuku permission, as the other calls do. On a
  * server without the extension, {@link #isAvailable()} returns false and the operations return
- * {@link TsuyuConstants#RESULT_UNSUPPORTED}. A call outside of the scopes the user left to the app
+ * {@link TsuyuConstants#RESULT_UNSUPPORTED}, as do the methods marked API 2 on a server of API 1. A call outside of the scopes the user left to the app
  * throws a {@link SecurityException}.
  */
 public class Tsuyu {
@@ -63,74 +64,96 @@ public class Tsuyu {
         }
     }
 
-    public static int setAppEnabled(@NonNull String packageName, boolean enabled, int userId, int flags) {
+    private interface Call {
+        int run(ITsuyuService service) throws RemoteException;
+    }
+
+    /** RESULT_UNSUPPORTED without the extension. */
+    private static int call(Call call) {
+        return call(1, call);
+    }
+
+    /**
+     * RESULT_UNSUPPORTED also on a server older than the API version that added the method: it does not
+     * know the call and its empty answer would read as RESULT_OK.
+     */
+    private static int call(int apiVersion, Call call) {
         ITsuyuService s = getService();
         if (s == null) return TsuyuConstants.RESULT_UNSUPPORTED;
         try {
-            return s.setAppEnabled(packageName, enabled, userId, flags);
+            if (apiVersion > 1) {
+                Bundle capabilities = s.getCapabilities();
+                if (capabilities == null || capabilities.getInt(TsuyuConstants.CAPABILITY_API_VERSION) < apiVersion) {
+                    return TsuyuConstants.RESULT_UNSUPPORTED;
+                }
+            }
+            return call.run(s);
         } catch (RemoteException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    public static int setAppEnabled(@NonNull String packageName, boolean enabled, int userId, int flags) {
+        return call(s -> s.setAppEnabled(packageName, enabled, userId, flags));
     }
 
     public static int setPackagesSuspended(@NonNull String[] packageNames, boolean suspended, int userId, int flags) {
-        ITsuyuService s = getService();
-        if (s == null) return TsuyuConstants.RESULT_UNSUPPORTED;
-        try {
-            return s.setPackagesSuspended(packageNames, suspended, userId, flags);
-        } catch (RemoteException e) {
-            throw new RuntimeException(e);
-        }
+        return call(s -> s.setPackagesSuspended(packageNames, suspended, userId, flags));
     }
 
     public static int forceStop(@NonNull String packageName, int userId, int flags) {
-        ITsuyuService s = getService();
-        if (s == null) return TsuyuConstants.RESULT_UNSUPPORTED;
-        try {
-            return s.forceStop(packageName, userId, flags);
-        } catch (RemoteException e) {
-            throw new RuntimeException(e);
-        }
+        return call(s -> s.forceStop(packageName, userId, flags));
+    }
+
+    /** API 2. */
+    public static int setAppHidden(@NonNull String packageName, boolean hidden, int userId, int flags) {
+        return call(2, s -> s.setAppHidden(packageName, hidden, userId, flags));
+    }
+
+    /** API 2. {@code state} is a PackageManager.COMPONENT_ENABLED_STATE value. */
+    public static int setComponentEnabled(@NonNull String packageName, @NonNull String className, int state, int userId, int flags) {
+        return call(2, s -> s.setComponentEnabled(packageName, className, state, userId, flags));
+    }
+
+    /** API 2. */
+    public static int clearAppData(@NonNull String packageName, int userId, int flags) {
+        return call(2, s -> s.clearAppData(packageName, userId, flags));
+    }
+
+    /** API 2. */
+    public static int clearAppCache(@NonNull String packageName, int userId, int flags) {
+        return call(2, s -> s.clearAppCache(packageName, userId, flags));
     }
 
     public static int setAppOpMode(@NonNull String op, @NonNull String packageName, int userId, int mode, int flags) {
-        ITsuyuService s = getService();
-        if (s == null) return TsuyuConstants.RESULT_UNSUPPORTED;
-        try {
-            return s.setAppOpMode(op, packageName, userId, mode, flags);
-        } catch (RemoteException e) {
-            throw new RuntimeException(e);
-        }
+        return call(s -> s.setAppOpMode(op, packageName, userId, mode, flags));
     }
 
     public static int grantRuntimePermission(@NonNull String packageName, @NonNull String permission, int userId, int flags) {
-        ITsuyuService s = getService();
-        if (s == null) return TsuyuConstants.RESULT_UNSUPPORTED;
-        try {
-            return s.grantRuntimePermission(packageName, permission, userId, flags);
-        } catch (RemoteException e) {
-            throw new RuntimeException(e);
-        }
+        return call(s -> s.grantRuntimePermission(packageName, permission, userId, flags));
     }
 
     public static int revokeRuntimePermission(@NonNull String packageName, @NonNull String permission, int userId, int flags) {
-        ITsuyuService s = getService();
-        if (s == null) return TsuyuConstants.RESULT_UNSUPPORTED;
-        try {
-            return s.revokeRuntimePermission(packageName, permission, userId, flags);
-        } catch (RemoteException e) {
-            throw new RuntimeException(e);
-        }
+        return call(s -> s.revokeRuntimePermission(packageName, permission, userId, flags));
     }
 
     public static int putSetting(@NonNull String namespace, @NonNull String key, @Nullable String value, int userId, int flags) {
-        ITsuyuService s = getService();
-        if (s == null) return TsuyuConstants.RESULT_UNSUPPORTED;
-        try {
-            return s.putSetting(namespace, key, value, userId, flags);
-        } catch (RemoteException e) {
-            throw new RuntimeException(e);
-        }
+        return call(s -> s.putSetting(namespace, key, value, userId, flags));
+    }
+
+    /** API 2. Waits until the system is done, so do not call it on the main thread. */
+    public static int installPackage(@NonNull String packageName, @NonNull ParcelFileDescriptor[] apks, int userId, int flags) {
+        return call(2, s -> s.installPackage(packageName, apks, userId, flags));
+    }
+
+    /** API 2. Waits until the system is done, so do not call it on the main thread. */
+    public static int uninstallPackage(@NonNull String packageName, int userId, int flags) {
+        return call(2, s -> s.uninstallPackage(packageName, userId, flags));
+    }
+
+    /** API 2. */
+    public static int installExistingPackage(@NonNull String packageName, int userId, int flags) {
+        return call(2, s -> s.installExistingPackage(packageName, userId, flags));
     }
 
     /**

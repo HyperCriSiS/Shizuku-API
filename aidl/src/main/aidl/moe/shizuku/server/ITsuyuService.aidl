@@ -26,6 +26,23 @@ interface ITsuyuService {
 
     int forceStop(String packageName, int userId, int flags) = 12;
 
+    /** API 2. Hides the app from the user or shows it again, as "pm hide" and "pm unhide" do. */
+    int setAppHidden(String packageName, boolean hidden, int userId, int flags) = 13;
+
+    /**
+     * API 2. As "pm enable" and "pm disable" with a component.
+     *
+     * @param className the full class name of an activity, service, receiver or provider of the app
+     * @param state     PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, _ENABLED or _DISABLED
+     */
+    int setComponentEnabled(String packageName, String className, int state, int userId, int flags) = 14;
+
+    /** API 2. Deletes the data of the app and stops it, as "pm clear" does. */
+    int clearAppData(String packageName, int userId, int flags) = 15;
+
+    /** API 2. Deletes the cache of the app, as "pm clear --cache-only" does. */
+    int clearAppCache(String packageName, int userId, int flags) = 16;
+
     /**
      * @param op   the name of the app op, public ("android:camera") or as "appops" prints it ("CAMERA")
      * @param mode an AppOpsManager.MODE value
@@ -38,6 +55,26 @@ interface ITsuyuService {
 
     /** Only for the few settings the server lists, see TsuyuConstants.SETTING_NAMESPACE_GLOBAL. */
     int putSetting(String namespace, String key, String value, int userId, int flags) = 40;
+
+    // Installing. These calls wait until the system is done, so do not make them on the main thread.
+
+    /**
+     * API 2. Installs or updates an app from its APK files: one, or the base and its splits. An update
+     * needs the same signature and no lower version. The calling app becomes the installer of record.
+     *
+     * @param packageName the package the APK files are for; the system refuses files of another package
+     * @param apks        readable files, for example from ParcelFileDescriptor.open
+     */
+    int installPackage(String packageName, in ParcelFileDescriptor[] apks, int userId, int flags) = 60;
+
+    /**
+     * API 2. Removes the app for the user, as "pm uninstall --user" does. An app that came with the
+     * system stays on the device and installExistingPackage brings it back. FLAG_KEEP_DATA keeps its data.
+     */
+    int uninstallPackage(String packageName, int userId, int flags) = 61;
+
+    /** API 2. Installs an app for the user that the device already has, as "pm install-existing" does. */
+    int installExistingPackage(String packageName, int userId, int flags) = 62;
 
     // Events. The listeners of an app end with its process and with its grant.
 
