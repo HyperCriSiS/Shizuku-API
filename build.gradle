@@ -15,12 +15,16 @@ subprojects {
         plugins.apply("maven-publish")
         plugins.apply("signing")
 
-        if (project.parent == rootProject) {
+        // JitPack serves the modules as com.github.HyperCriSiS.Shizuku-API:<module>:<tag>.
+        def jitpack = System.getenv("JITPACK") == "true"
+        if (jitpack) {
+            group = "com.github.HyperCriSiS.Shizuku-API"
+        } else if (project.parent == rootProject) {
             group = "${groupIdBase}"
         } else {
             group = "${groupIdBase}.${project.parent.name}"
         }
-        version = api_version_name
+        version = jitpack ? System.getenv("VERSION") : api_version_name
         println("${project.displayName}: ${group}:${project.name}:${version}")
 
         publishing {
@@ -28,7 +32,7 @@ subprojects {
                 mavenJava(MavenPublication) {
                     group project.group
                     artifactId project.name
-                    version api_version_name
+                    version project.version
                     afterEvaluate {
                         from components.release
                     }

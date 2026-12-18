@@ -48,5 +48,8 @@ dependencyResolutionManagement {
 }
 
 include ":aidl", ":shared", ":api", ":provider", ":rish"
-include ":demo", ":demo-hidden-api-stub"
+// The demos do not configure with the current Android Gradle plugin. JitPack only needs the libraries.
+if (System.getenv("JITPACK") != "true") {
+    include ":demo", ":demo-hidden-api-stub"
+}
 include ":server-shared"
