@@ -23,6 +23,7 @@ each group of them per app.
 - **Install:** install or update from APK files, uninstall for the user, bring back a preinstalled app.
 - **Data:** clear the data or the cache of an app.
 - **Permissions and app ops:** grant or revoke runtime permissions, set app op modes.
+- **Settings:** change Android settings.
 - **Events:** get told about package and app op changes instead of polling.
 - **Capabilities and start info:** what works on this device, and how the server was started.
 
@@ -208,6 +209,28 @@ For "Remote binder call", as the APIs are accessed from the app's process, you m
 We also provides [HiddenApiRefinePlugin](https://github.com/RikkaApps/HiddenApiRefinePlugin) to help you to programing with hidden APIs conveniently.
 
 ## 📝 Changelog
+
+### Tsuyu API 2 (Tsuyu 14.2.1)
+
+- New operations: hide an app, switch single components, clear the data or the cache of an app,
+  install or update from APK files, uninstall for the user and bring back a preinstalled app.
+- New scopes `SCOPE_INSTALL` and `SCOPE_APP_DATA`, and the flag `FLAG_KEEP_DATA` for uninstalling.
+- On a server with API 1 the new helpers answer `RESULT_UNSUPPORTED`, so an app can fall back.
+
+### Tsuyu API 1 (Tsuyu 14.2.0)
+
+- The Tsuyu extension: `Tsuyu.isAvailable()`, capabilities, the scopes of the app and the API version.
+- Operations with a dry run: enable or disable an app, suspend, force stop, set app op modes, grant or
+  revoke runtime permissions, change settings.
+- Event streams for package and app op changes, and the start info of the server.
+- Scopes, so the user can allow or take away each group of operations per app.
+
+### Fixes in this fork
+
+- Binder lifecycle and `rish` stream and process handling, from an audit. The API stays compatible.
+- The server refuses transactions aimed at its own binders and at the server proof of the manager.
+- From thedjchi: a crash in `pingBinder` when the binder dies between checks, and user services on
+  MediaTek devices.
 
 ### 13.1.5
 
