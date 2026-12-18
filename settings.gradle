@@ -47,9 +47,11 @@ dependencyResolutionManagement {
     }
 }
 
-include ":aidl", ":shared", ":api", ":provider", ":rish"
-// The demos do not configure with the current Android Gradle plugin. JitPack only needs the libraries.
+include ":aidl", ":shared", ":api", ":provider"
+// JitPack only builds the published libraries: rish needs the NDK, and the demos no longer
+// configure with the current Android Gradle plugin.
 if (System.getenv("JITPACK") != "true") {
+    include ":rish"
     include ":demo", ":demo-hidden-api-stub"
+    include ":server-shared"
 }
-include ":server-shared"
