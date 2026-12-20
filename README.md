@@ -251,6 +251,8 @@ We also provides [HiddenApiRefinePlugin](https://github.com/RikkaApps/HiddenApiR
 
 - Binder lifecycle and `rish` stream and process handling, from an audit. The API stays compatible.
 - The server refuses transactions aimed at its own binders and at the server proof of the manager.
+- A user service that does not run as a daemon also ends with its client process if that had unbound before. It kept
+  running until the server stopped.
 - From thedjchi: a crash in `pingBinder` when the binder dies between checks, and user services on
   MediaTek devices.
 

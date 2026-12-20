@@ -84,7 +84,9 @@ public abstract class UserServiceManager {
             if (record == null) return 1;
             if (remove) {
                 removeUserServiceLocked(record, packageName);
-            } else {
+            } else if (record.daemon || record.callbacks.getRegisteredCallbackCount() > 1) {
+                // The last connection of a service that is not a daemon stays: the client no longer
+                // listens to it, and its death ends the service together with the client process.
                 record.callbacks.unregister(conn);
             }
         }
@@ -196,6 +198,16 @@ public abstract class UserServiceManager {
             @Override
             public void removeSelf() {
                 synchronized (UserServiceManager.this) {
+                    removeUserServiceLocked(this, packageName);
+                }
+            }
+
+            @Override
+            public void removeSelfIfUnused() {
+                // Decided under the lock, so a client that binds at the same moment keeps its service.
+                synchronized (UserServiceManager.this) {
+                    if (daemon || callbacks.getRegisteredCallbackCount() != 0) return;
+                    LOGGER.v("Remove service record %s since it does not run as a daemon and all connections are gone", token);
                     removeUserServiceLocked(this, packageName);
                 }
             }
