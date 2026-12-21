@@ -265,7 +265,7 @@ public abstract class UserServiceManager {
         }
 
         if (entry == null) {
-            throw new IllegalArgumentException("unable to find token " + token);
+            throw new IllegalArgumentException("unable to find a record for the token");
         }
 
         UserServiceRecord record = entry.getValue();
