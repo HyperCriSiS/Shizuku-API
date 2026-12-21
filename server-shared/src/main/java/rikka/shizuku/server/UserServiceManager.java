@@ -178,11 +178,11 @@ public abstract class UserServiceManager {
         String packageName = packageInfo.packageName;
         if (record != null) {
             if (record.versionCode != versionCode) {
-                LOGGER.v("Remove service record %s (%s) because version code not matched (old=%d, new=%d)", key, record.token, record.versionCode, versionCode);
+                LOGGER.v("Remove service record %s (%s) because version code not matched (old=%d, new=%d)", key, record.id, record.versionCode, versionCode);
             } else if (!record.starting && (record.service == null || !record.service.pingBinder())) {
-                LOGGER.v("Service in record %s (%s) is dead", key, record.token);
+                LOGGER.v("Service in record %s (%s) is dead", key, record.id);
             } else {
-                LOGGER.i("Found existing service record %s (%s)", key, record.token);
+                LOGGER.i("Found existing service record %s (%s)", key, record.id);
 
                 if (record.daemon != daemon) {
                     record.setDaemon(daemon);
@@ -207,7 +207,7 @@ public abstract class UserServiceManager {
                 // Decided under the lock, so a client that binds at the same moment keeps its service.
                 synchronized (UserServiceManager.this) {
                     if (daemon || callbacks.getRegisteredCallbackCount() != 0) return;
-                    LOGGER.v("Remove service record %s since it does not run as a daemon and all connections are gone", token);
+                    LOGGER.v("Remove service record %s since it does not run as a daemon and all connections are gone", id);
                     removeUserServiceLocked(this, packageName);
                 }
             }
@@ -223,7 +223,7 @@ public abstract class UserServiceManager {
         onUserServiceRecordCreated(record, packageInfo);
 
         userServiceRecords.put(key, record);
-        LOGGER.i("New service record %s (%s): version=%d, daemon=%s, apk=%s", key, record.token, versionCode, Boolean.toString(daemon), packageInfo.applicationInfo.sourceDir);
+        LOGGER.i("New service record %s (%s): version=%d, daemon=%s, apk=%s", key, record.id, versionCode, Boolean.toString(daemon), packageInfo.applicationInfo.sourceDir);
         return record;
     }
 
@@ -231,7 +231,7 @@ public abstract class UserServiceManager {
             UserServiceRecord record, String key, String token, String packageName,
             String classname, String processNameSuffix, int callingUid, boolean use32Bits, boolean debug) {
 
-        LOGGER.v("Starting process for service record %s (%s)...", key, token);
+        LOGGER.v("Starting process for service record %s (%s)...", key, record.id);
 
         String cmd = getUserServiceStartCmd(record, key, token, packageName, classname, processNameSuffix, callingUid, use32Bits && AbiUtil.has32Bit(), debug);
         int exitCode;
@@ -268,9 +268,8 @@ public abstract class UserServiceManager {
             throw new IllegalArgumentException("unable to find token " + token);
         }
 
-        LOGGER.v("Received binder for service record %s", token);
-
         UserServiceRecord record = entry.getValue();
+        LOGGER.v("Received binder for service record %s", record.id);
         record.setBinder(binder);
     }
 
@@ -297,7 +296,7 @@ public abstract class UserServiceManager {
             if (records == null) return;
             for (UserServiceRecord record : records) {
                 removeUserServiceLocked(record, packageName);
-                LOGGER.i("Remove user service %s for package %s", record.token, packageName);
+                LOGGER.i("Remove user service %s for package %s", record.id, packageName);
             }
         }
     }

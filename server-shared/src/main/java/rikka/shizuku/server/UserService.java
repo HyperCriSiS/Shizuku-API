@@ -15,6 +15,9 @@ import android.util.Pair;
 
 import androidx.annotation.Nullable;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -48,6 +51,15 @@ public class UserService {
                 cls = arg.substring(8);
             } else if (arg.startsWith("--uid=")) {
                 uid = Integer.parseInt(arg.substring(6));
+            }
+        }
+
+        if (token == null) {
+            // Not on the command line, which other processes can read: the starter pipes it in.
+            try {
+                token = new BufferedReader(new InputStreamReader(System.in)).readLine();
+            } catch (IOException e) {
+                Log.w(TAG, "unable to read the token", e);
             }
         }
 
