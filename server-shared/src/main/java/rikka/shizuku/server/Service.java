@@ -15,7 +15,6 @@ import androidx.annotation.Nullable;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.Arrays;
 
 import moe.shizuku.server.IRemoteProcess;
 import moe.shizuku.server.IShizukuApplication;
@@ -329,7 +328,8 @@ public abstract class Service<
     public final IRemoteProcess newProcess(String[] cmd, String[] env, String dir) {
         enforceCallingPermission("newProcess");
 
-        LOGGER.d("newProcess: uid=%d, cmd=%s, env=%s, dir=%s", Binder.getCallingUid(), Arrays.toString(cmd), Arrays.toString(env), dir);
+        // Arguments and environment may carry secrets of the app, and other apps can read the log.
+        LOGGER.d("newProcess: uid=%d, program=%s", Binder.getCallingUid(), cmd.length > 0 ? new File(cmd[0]).getName() : null);
 
         java.lang.Process process;
         try {

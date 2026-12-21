@@ -30,6 +30,8 @@ public abstract class UserServiceRecord {
     private final IBinder.DeathRecipient deathRecipient;
     public final int versionCode;
     public String token;
+    /** Names the record in logs and in the environment of its process. Unlike the token it is no secret. */
+    public final String id = UUID.randomUUID().toString();
     public IBinder service;
     public final RemoteCallbackList<IShizukuServiceConnection> callbacks = new ConnectionList();
     public boolean daemon;
@@ -39,7 +41,7 @@ public abstract class UserServiceRecord {
         this.versionCode = versionCode;
         this.token = UUID.randomUUID().toString() + "-" + System.currentTimeMillis();
         this.deathRecipient = () -> {
-            LOGGER.v("Binder for service record %s is dead", token);
+            LOGGER.v("Binder for service record %s is dead", id);
             removeSelf();
         };
         this.daemon = daemon;
@@ -47,16 +49,16 @@ public abstract class UserServiceRecord {
 
     public void setStartingTimeout(long timeoutMillis) {
         if (starting) {
-            LOGGER.w("Service record %s is already starting", token);
+            LOGGER.w("Service record %s is already starting", id);
             return;
         }
 
-        LOGGER.v("Set starting timeout for service record %s: %d", token, timeoutMillis);
+        LOGGER.v("Set starting timeout for service record %s: %d", id, timeoutMillis);
 
         starting = true;
         startTimeoutCallback = () -> {
             if (starting) {
-                LOGGER.w("Service record %s is not started in %d ms", token, timeoutMillis);
+                LOGGER.w("Service record %s is not started in %d ms", id, timeoutMillis);
                 removeSelf();
             }
         };
@@ -68,7 +70,7 @@ public abstract class UserServiceRecord {
     }
 
     public void setBinder(IBinder binder) {
-        LOGGER.v("Binder received for service record %s", token);
+        LOGGER.v("Binder received for service record %s", id);
 
         HandlerUtil.getMainHandler().removeCallbacks(startTimeoutCallback);
 
@@ -77,35 +79,35 @@ public abstract class UserServiceRecord {
         try {
             binder.linkToDeath(deathRecipient, 0);
         } catch (Throwable tr) {
-            LOGGER.w("linkToDeath %s", token);
+            LOGGER.w("linkToDeath %s", id);
         }
 
         broadcastBinderReceived();
     }
 
     public void broadcastBinderReceived() {
-        LOGGER.v("Broadcast binder received for service record %s", token);
+        LOGGER.v("Broadcast binder received for service record %s", id);
 
         int count = callbacks.beginBroadcast();
         for (int i = 0; i < count; i++) {
             try {
                 callbacks.getBroadcastItem(i).connected(service);
             } catch (Throwable e) {
-                LOGGER.w("Failed to call connected %s", token);
+                LOGGER.w("Failed to call connected %s", id);
             }
         }
         callbacks.finishBroadcast();
     }
 
     public void broadcastBinderDied() {
-        LOGGER.v("Broadcast binder died for service record %s", token);
+        LOGGER.v("Broadcast binder died for service record %s", id);
 
         int count = callbacks.beginBroadcast();
         for (int i = 0; i < count; i++) {
             try {
                 callbacks.getBroadcastItem(i).died();
             } catch (Throwable e) {
-                LOGGER.w("Failed to call died %s", token);
+                LOGGER.w("Failed to call died %s", id);
             }
         }
         callbacks.finishBroadcast();
@@ -128,7 +130,7 @@ public abstract class UserServiceRecord {
                 data.writeInterfaceToken(service.getInterfaceDescriptor());
                 service.transact(USER_SERVICE_TRANSACTION_destroy, data, reply, Binder.FLAG_ONEWAY);
             } catch (Throwable e) {
-                LOGGER.w("Failed to call destroy %s", token);
+                LOGGER.w("Failed to call destroy %s", id);
             } finally {
                 data.recycle();
                 reply.recycle();
