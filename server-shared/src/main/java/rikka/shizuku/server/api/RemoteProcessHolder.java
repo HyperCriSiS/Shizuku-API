@@ -36,7 +36,9 @@ public class RemoteProcessHolder extends IRemoteProcess.Stub {
                 };
                 token.linkToDeath(deathRecipient, 0);
             } catch (Throwable e) {
+                // The owner died while the process started.
                 LOGGER.w(e, "linkToDeath");
+                destroy();
             }
         }
     }
