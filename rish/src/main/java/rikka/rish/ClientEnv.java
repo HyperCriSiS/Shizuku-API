@@ -9,7 +9,8 @@ import java.util.Map;
 
 /**
  * Marks the processes that an app starts through the server. Their children inherit the mark, so the server
- * finds all of them once the app loses its access.
+ * finds them once the app loses its access. An app can take the mark out for what it starts itself, so this is
+ * no protection against one that wants to hide a process.
  */
 public final class ClientEnv {
 
@@ -35,7 +36,8 @@ public final class ClientEnv {
                 marked.remove(i);
             }
         }
-        marked.add(UID + "=" + uid);
+        // First, so that nothing the app passes can push it out.
+        marked.add(0, UID + "=" + uid);
         return marked.toArray(new String[0]);
     }
 }

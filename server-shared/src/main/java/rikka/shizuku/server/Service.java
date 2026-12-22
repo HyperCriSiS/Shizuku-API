@@ -1,6 +1,7 @@
 package rikka.shizuku.server;
 
 import android.os.Binder;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -332,9 +333,12 @@ public abstract class Service<
         // Arguments and environment may carry secrets of the app, and other apps can read the log.
         LOGGER.d("newProcess: uid=%d, program=%s", Binder.getCallingUid(), cmd.length > 0 ? new File(cmd[0]).getName() : null);
 
+        // Before Android 9 a script without an interpreter line only starts with the environment left out.
+        String[] marked = env == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.P ? null
+                : ClientEnv.mark(env, Binder.getCallingUid());
         java.lang.Process process;
         try {
-            process = Runtime.getRuntime().exec(cmd, ClientEnv.mark(env, Binder.getCallingUid()), dir != null ? new File(dir) : null);
+            process = Runtime.getRuntime().exec(cmd, marked, dir != null ? new File(dir) : null);
         } catch (IOException e) {
             throw new IllegalStateException(e.getMessage());
         }
