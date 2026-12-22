@@ -59,7 +59,7 @@ public abstract class UserServiceRecord {
         startTimeoutCallback = () -> {
             if (starting) {
                 LOGGER.w("Service record %s is not started in %d ms", id, timeoutMillis);
-                removeSelf();
+                onStartTimeout();
             }
         };
         HandlerUtil.getMainHandler().postDelayed(startTimeoutCallback, timeoutMillis);
@@ -114,6 +114,9 @@ public abstract class UserServiceRecord {
     }
 
     public abstract void removeSelf();
+
+    /** The process of the service never sent its binder. Tells the clients and removes the record. */
+    protected abstract void onStartTimeout();
 
     /** Removes the record if it does not run as a daemon and its last connection is gone. */
     public abstract void removeSelfIfUnused();

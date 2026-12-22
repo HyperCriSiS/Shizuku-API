@@ -43,6 +43,14 @@ public abstract class UserServiceManager {
     private final Map<String, UserServiceRecord> userServiceRecords = Collections.synchronizedMap(new ArrayMap<>());
     private final Map<String, List<UserServiceRecord>> packageUserServiceRecords = Collections.synchronizedMap(new ArrayMap<>());
 
+    /**
+     * How often in a row the clients hear that their service did not start. Some bind again whenever they
+     * lose it, so one that never starts would go on forever.
+     */
+    private static final int MAX_REPORTED_START_FAILURES = 3;
+    // By key of the record, since the last start that worked
+    private final Map<String, Integer> startFailures = new ArrayMap<>();
+
     public UserServiceManager() {
     }
 
@@ -203,6 +211,20 @@ public abstract class UserServiceManager {
             }
 
             @Override
+            protected void onStartTimeout() {
+                synchronized (UserServiceManager.this) {
+                    // It came after all, or nobody waits for it anymore.
+                    if (service != null || userServiceRecords.get(key) != this) return;
+                    int failures = startFailures.merge(key, 1, Integer::sum);
+                    if (failures <= MAX_REPORTED_START_FAILURES) {
+                        broadcastBinderDied();
+                        onUserServiceStartFailed(packageInfo);
+                    }
+                    removeUserServiceLocked(this, packageName);
+                }
+            }
+
+            @Override
             public void removeSelfIfUnused() {
                 // Decided under the lock, so a client that binds at the same moment keeps its service.
                 synchronized (UserServiceManager.this) {
@@ -270,6 +292,7 @@ public abstract class UserServiceManager {
 
         UserServiceRecord record = entry.getValue();
         LOGGER.v("Received binder for service record %s", record.id);
+        startFailures.remove(entry.getKey());
         record.setBinder(binder);
     }
 
@@ -282,6 +305,11 @@ public abstract class UserServiceManager {
         }
     }
 
+    /** A user service of the package did not start, and its clients were told. */
+    public void onUserServiceStartFailed(PackageInfo packageInfo) {
+
+    }
+
     public void onUserServiceRecordCreated(UserServiceRecord record, PackageInfo packageInfo) {
 
     }
@@ -292,6 +320,7 @@ public abstract class UserServiceManager {
 
     public void removeUserServicesForPackage(String packageName) {
         synchronized (this) {
+            startFailures.keySet().removeIf(key -> key.startsWith(packageName + ":"));
             List<UserServiceRecord> records = packageUserServiceRecords.remove(packageName);
             if (records == null) return;
             for (UserServiceRecord record : records) {
