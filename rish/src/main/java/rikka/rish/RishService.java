@@ -52,7 +52,7 @@ public abstract class RishService {
             env = null;
         }
 
-        RishHost host = new RishHost(args, env, dir, tty, stdin, stdout, stderr);
+        RishHost host = new RishHost(args, ClientEnv.mark(env, Binder.getCallingUid()), dir, tty, stdin, stdout, stderr);
         WeakReference<RishHost> reference = new WeakReference<>(host);
         host.start(lifetime, () -> EXPIRY.schedule(() -> {
             RishHost expired = reference.get();
