@@ -9,7 +9,9 @@ import android.os.RemoteException;
 
 import androidx.annotation.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import moe.shizuku.server.IShizukuServiceConnection;
@@ -71,12 +73,14 @@ class ShizukuServiceConnection extends IShizukuServiceConnection.Stub {
         dead = true;
 
         MAIN_HANDLER.post(() -> {
-                    for (ServiceConnection conn : connections) {
-                        conn.onServiceDisconnected(componentName);
-                    }
-
+                    // First: a client may bind again in its callback, which must not end up here.
+                    List<ServiceConnection> disconnected = new ArrayList<>(connections);
                     connections.clear();
                     ShizukuServiceConnections.remove(this);
+
+                    for (ServiceConnection conn : disconnected) {
+                        conn.onServiceDisconnected(componentName);
+                    }
                 }
         );
     }

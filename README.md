@@ -253,6 +253,8 @@ We also provides [HiddenApiRefinePlugin](https://github.com/RikkaApps/HiddenApiR
 - The server refuses transactions aimed at its own binders and at the server proof of the manager.
 - A user service that does not run as a daemon also ends with its client process if that had unbound before. It kept
   running until the server stopped.
+- An app that binds its user service again in `onServiceDisconnected` is connected to the new one. That one ran
+  without the app knowing. The fix is in the library, so an app gets it with its next build.
 - From thedjchi: a crash in `pingBinder` when the binder dies between checks, and user services on
   MediaTek devices.
 
