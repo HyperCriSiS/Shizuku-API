@@ -160,7 +160,15 @@ public abstract class UserServiceManager {
                 } else if (!newRecord.starting) {
                     newRecord.setStartingTimeout(DateUtils.SECOND_IN_MILLIS * 30);
 
-                    Runnable runnable = () -> startUserService(newRecord, key, newRecord.token, packageName, className, processNameSuffix, uid, use32Bits, debug);
+                    Runnable runnable = () -> {
+                        try {
+                            startUserService(newRecord, key, newRecord.token, packageName, className, processNameSuffix, uid, use32Bits, debug);
+                        } catch (Throwable tr) {
+                            // Not caught it would end the server, and with it what all the other apps run.
+                            LOGGER.w(tr, "Unable to start the process for service record %s", newRecord.id);
+                            newRecord.onStartTimeout();
+                        }
+                    };
                     executor.execute(runnable);
                     return 0;
                 }
