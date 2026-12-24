@@ -113,6 +113,19 @@ public abstract class UserServiceRecord {
         callbacks.finishBroadcast();
     }
 
+    /** What a client that binds finds. */
+    enum State { ALIVE, STARTING, DEAD }
+
+    /** @param attached whether the process has sent its binder, which {@code alive} is about */
+    static State state(boolean attached, boolean alive, boolean starting) {
+        if (attached) return alive ? State.ALIVE : State.DEAD;
+        return starting ? State.STARTING : State.DEAD;
+    }
+
+    State state() {
+        return state(service != null, service != null && service.isBinderAlive(), starting);
+    }
+
     public abstract void removeSelf();
 
     /** The process of the service never sent its binder. Tells the clients and removes the record. */
@@ -141,6 +154,9 @@ public abstract class UserServiceRecord {
                     reply.recycle();
                 }
             }).start();
+        } else if (service != null) {
+            // A client can have bound after the end of the process and before the server heard of it.
+            broadcastBinderDied();
         }
 
         callbacks.kill();

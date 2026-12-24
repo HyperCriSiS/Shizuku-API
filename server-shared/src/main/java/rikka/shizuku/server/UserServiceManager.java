@@ -197,7 +197,7 @@ public abstract class UserServiceManager {
         if (record != null) {
             if (record.versionCode != versionCode) {
                 LOGGER.v("Remove service record %s (%s) because version code not matched (old=%d, new=%d)", key, record.id, record.versionCode, versionCode);
-            } else if (!record.starting && (record.service == null || !record.service.isBinderAlive())) {
+            } else if (record.state() == UserServiceRecord.State.DEAD) {
                 LOGGER.v("Service in record %s (%s) is dead", key, record.id);
             } else {
                 LOGGER.i("Found existing service record %s (%s)", key, record.id);
