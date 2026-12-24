@@ -135,7 +135,7 @@ public abstract class UserServiceManager {
                 if (record != null) {
                     record.callbacks.register(conn);
 
-                    if (record.service != null && record.service.pingBinder()) {
+                    if (record.service != null && record.service.isBinderAlive()) {
                         record.broadcastBinderReceived();
 
                         if (callingApiVersion >= 13) {
@@ -155,7 +155,7 @@ public abstract class UserServiceManager {
                 UserServiceRecord newRecord = createUserServiceRecordIfNeededLocked(record, key, versionCode, daemon, packageInfo);
                 newRecord.callbacks.register(conn);
 
-                if (newRecord.service != null && newRecord.service.pingBinder()) {
+                if (newRecord.service != null && newRecord.service.isBinderAlive()) {
                     newRecord.broadcastBinderReceived();
                 } else if (!newRecord.starting) {
                     newRecord.setStartingTimeout(DateUtils.SECOND_IN_MILLIS * 30);
@@ -189,7 +189,7 @@ public abstract class UserServiceManager {
         if (record != null) {
             if (record.versionCode != versionCode) {
                 LOGGER.v("Remove service record %s (%s) because version code not matched (old=%d, new=%d)", key, record.id, record.versionCode, versionCode);
-            } else if (!record.starting && (record.service == null || !record.service.pingBinder())) {
+            } else if (!record.starting && (record.service == null || !record.service.isBinderAlive())) {
                 LOGGER.v("Service in record %s (%s) is dead", key, record.id);
             } else {
                 LOGGER.i("Found existing service record %s (%s)", key, record.id);

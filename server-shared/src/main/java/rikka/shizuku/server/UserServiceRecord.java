@@ -126,18 +126,21 @@ public abstract class UserServiceRecord {
             service.unlinkToDeath(deathRecipient, 0);
         }
 
-        if (service != null && service.pingBinder()) {
-            Parcel data = Parcel.obtain();
-            Parcel reply = Parcel.obtain();
-            try {
-                data.writeInterfaceToken(service.getInterfaceDescriptor());
-                service.transact(USER_SERVICE_TRANSACTION_destroy, data, reply, Binder.FLAG_ONEWAY);
-            } catch (Throwable e) {
-                LOGGER.w("Failed to call destroy %s", id);
-            } finally {
-                data.recycle();
-                reply.recycle();
-            }
+        if (service != null && service.isBinderAlive()) {
+            // Not on this thread, which holds the lock of all user services: a process that hangs does not answer.
+            new Thread(() -> {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(service.getInterfaceDescriptor());
+                    service.transact(USER_SERVICE_TRANSACTION_destroy, data, reply, Binder.FLAG_ONEWAY);
+                } catch (Throwable e) {
+                    LOGGER.w("Failed to call destroy %s", id);
+                } finally {
+                    data.recycle();
+                    reply.recycle();
+                }
+            }).start();
         }
 
         callbacks.kill();
