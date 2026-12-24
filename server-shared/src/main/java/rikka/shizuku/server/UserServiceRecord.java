@@ -135,6 +135,9 @@ public abstract class UserServiceRecord {
     public abstract void removeSelfIfUnused();
 
     public void destroy() {
+        // The start may have failed, or nobody waits for it anymore.
+        HandlerUtil.getMainHandler().removeCallbacks(startTimeoutCallback);
+
         if (service != null) {
             service.unlinkToDeath(deathRecipient, 0);
         }
