@@ -255,6 +255,8 @@ We also provides [HiddenApiRefinePlugin](https://github.com/RikkaApps/HiddenApiR
   running until the server stopped.
 - An app that binds its user service again in `onServiceDisconnected` is connected to the new one. That one ran
   without the app knowing. The fix is in the library, so an app gets it with its next build.
+- The other processes of an app that uses `enableMultiProcessSupport` take the service from the provider of the app
+  only. Before Android 13 another app could hand them its own binder. The fix is in the library, too.
 - From thedjchi: a crash in `pingBinder` when the binder dies between checks, and user services on
   MediaTek devices.
 

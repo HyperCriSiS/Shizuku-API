@@ -122,11 +122,8 @@ public class ShizukuProvider extends ContentProvider {
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                BinderContainer container = intent.getParcelableExtra(EXTRA_BINDER);
-                if (container != null && container.binder != null) {
-                    Log.i(TAG, "binder received from broadcast");
-                    Shizuku.onBinderReceived(container.binder, context.getPackageName());
-                }
+                // Before Android 13 any app can send this, so it only says that there is a binder now.
+                getBinderFromProvider(context);
             }
         };
 
@@ -136,6 +133,10 @@ public class ShizukuProvider extends ContentProvider {
             context.registerReceiver(receiver, new IntentFilter(ACTION_BINDER_RECEIVED));
         }
 
+        getBinderFromProvider(context);
+    }
+
+    private static void getBinderFromProvider(Context context) {
         Bundle reply;
         try {
             reply = context.getContentResolver().call(Uri.parse("content://" + context.getPackageName() + ".shizuku"),
