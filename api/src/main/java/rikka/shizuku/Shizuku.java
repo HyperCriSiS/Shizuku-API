@@ -846,6 +846,7 @@ public class Shizuku {
             } catch (RemoteException e) {
                 throw rethrowAsRuntimeException(e);
             }
+            ShizukuServiceConnections.serviceRemoved(args);
         } else {
             /*
              * When unbindUserService remove=false is called, although the ShizukuServiceConnection
