@@ -83,7 +83,7 @@ public class TsuyuConstants {
     public static final String SETTING_NAMESPACE_GLOBAL = "global";
 
     // Events
-    /** Apps were added, removed, changed or suspended. Android 14 and later. */
+    /** Apps were added, removed, changed or suspended. Android 14 QPR2 and later. */
     public static final int EVENT_PACKAGES = 1;
     /** The mode of an app op changed. */
     public static final int EVENT_APP_OPS = 2;

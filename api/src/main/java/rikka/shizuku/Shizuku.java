@@ -664,7 +664,8 @@ public class Shizuku {
         /**
          * Tag is used to distinguish different services.
          * <p>If you want to obfuscate the user service class, you need to set a stable tag.
-         * <p>By default, user service is shared by the same packages installed in all users.
+         * <p>The app of each user has a user service of its own, also the one in a work profile. Servers other
+         * than Tsuyu share one between the same packages installed in all users.
          *
          * @param tag Tag
          */
@@ -845,6 +846,7 @@ public class Shizuku {
             } catch (RemoteException e) {
                 throw rethrowAsRuntimeException(e);
             }
+            ShizukuServiceConnections.serviceRemoved(args);
         } else {
             /*
              * When unbindUserService remove=false is called, although the ShizukuServiceConnection

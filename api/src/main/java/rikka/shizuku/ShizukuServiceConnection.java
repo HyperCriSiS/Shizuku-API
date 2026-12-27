@@ -9,7 +9,9 @@ import android.os.RemoteException;
 
 import androidx.annotation.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import moe.shizuku.server.IShizukuServiceConnection;
@@ -20,13 +22,22 @@ class ShizukuServiceConnection extends IShizukuServiceConnection.Stub {
 
     private final Set<ServiceConnection> connections = new HashSet<>();
     private final ComponentName componentName;
-    private IBinder binder;
+    private volatile IBinder binder;
 
     public ShizukuServiceConnection(Shizuku.UserServiceArgs args) {
         this.componentName = args.componentName;
     }
 
-    private boolean dead = false;
+    private volatile boolean dead = false;
+
+    /** Whether it has a service whose end the app still has to hear of. */
+    boolean isAlive() {
+        return binder != null;
+    }
+
+    boolean isDead() {
+        return dead;
+    }
 
     public void addConnection(@Nullable ServiceConnection conn) {
         if (conn != null) {
@@ -46,19 +57,20 @@ class ShizukuServiceConnection extends IShizukuServiceConnection.Stub {
 
     @Override
     public void connected(IBinder binder) {
+        // Hold the binder, or linkToDeath will not work after reference to
+        // the binder is dropped
+        this.binder = binder;
+
         MAIN_HANDLER.post(() -> {
-                    for (ServiceConnection conn : connections) {
+                    // A copy: a client may unbind in its callback.
+                    for (ServiceConnection conn : new ArrayList<>(connections)) {
                         conn.onServiceConnected(componentName, binder);
                     }
                 }
         );
 
-        // Hold the binder, or linkToDeath will not work after reference to
-        // the binder is dropped
-        this.binder = binder;
-
         try {
-            this.binder.linkToDeath(this::died, 0);
+            binder.linkToDeath(this::died, 0);
         } catch (RemoteException ignored) {
         }
     }
@@ -71,12 +83,14 @@ class ShizukuServiceConnection extends IShizukuServiceConnection.Stub {
         dead = true;
 
         MAIN_HANDLER.post(() -> {
-                    for (ServiceConnection conn : connections) {
-                        conn.onServiceDisconnected(componentName);
-                    }
-
+                    // First: a client may bind again in its callback, which must not end up here.
+                    List<ServiceConnection> disconnected = new ArrayList<>(connections);
                     connections.clear();
                     ShizukuServiceConnections.remove(this);
+
+                    for (ServiceConnection conn : disconnected) {
+                        conn.onServiceDisconnected(componentName);
+                    }
                 }
         );
     }

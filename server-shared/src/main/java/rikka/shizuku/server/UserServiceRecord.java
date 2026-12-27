@@ -113,6 +113,19 @@ public abstract class UserServiceRecord {
         callbacks.finishBroadcast();
     }
 
+    /** What a client that binds finds. */
+    enum State { ALIVE, STARTING, DEAD }
+
+    /** @param attached whether the process has sent its binder, which {@code alive} is about */
+    static State state(boolean attached, boolean alive, boolean starting) {
+        if (attached) return alive ? State.ALIVE : State.DEAD;
+        return starting ? State.STARTING : State.DEAD;
+    }
+
+    State state() {
+        return state(service != null, service != null && service.isBinderAlive(), starting);
+    }
+
     public abstract void removeSelf();
 
     /** The process of the service never sent its binder. Tells the clients and removes the record. */
@@ -122,22 +135,31 @@ public abstract class UserServiceRecord {
     public abstract void removeSelfIfUnused();
 
     public void destroy() {
+        // The start may have failed, or nobody waits for it anymore.
+        HandlerUtil.getMainHandler().removeCallbacks(startTimeoutCallback);
+
         if (service != null) {
             service.unlinkToDeath(deathRecipient, 0);
         }
 
-        if (service != null && service.pingBinder()) {
-            Parcel data = Parcel.obtain();
-            Parcel reply = Parcel.obtain();
-            try {
-                data.writeInterfaceToken(service.getInterfaceDescriptor());
-                service.transact(USER_SERVICE_TRANSACTION_destroy, data, reply, Binder.FLAG_ONEWAY);
-            } catch (Throwable e) {
-                LOGGER.w("Failed to call destroy %s", id);
-            } finally {
-                data.recycle();
-                reply.recycle();
-            }
+        if (service != null && service.isBinderAlive()) {
+            // Not on this thread, which holds the lock of all user services: a process that hangs does not answer.
+            new Thread(() -> {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(service.getInterfaceDescriptor());
+                    service.transact(USER_SERVICE_TRANSACTION_destroy, data, reply, Binder.FLAG_ONEWAY);
+                } catch (Throwable e) {
+                    LOGGER.w("Failed to call destroy %s", id);
+                } finally {
+                    data.recycle();
+                    reply.recycle();
+                }
+            }).start();
+        } else if (service != null) {
+            // A client can have bound after the end of the process and before the server heard of it.
+            broadcastBinderDied();
         }
 
         callbacks.kill();
