@@ -1,0 +1,19 @@
+version: 2
+
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    # Only security updates. Tsuyu builds the library with its own versions, so new ones come from there.
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: deps
