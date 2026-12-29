@@ -5,6 +5,8 @@ import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import moe.shizuku.server.IRemoteProcess;
@@ -15,31 +17,64 @@ public class RemoteProcessHolder extends IRemoteProcess.Stub {
 
     private static final Logger LOGGER = new Logger("RemoteProcessHolder");
 
+    /** The commands that end with their owner. */
+    private static final Set<RemoteProcessHolder> LINKED = new HashSet<>();
+
     private final Process process;
+    private final IBinder token;
+    private final DeathRecipient deathRecipient = this::onOwnerDied;
     private ParcelFileDescriptor in;
     private ParcelFileDescriptor out;
 
     public RemoteProcessHolder(Process process, IBinder token) {
         this.process = process;
+        this.token = token;
 
+        unlinkEnded();
         if (token != null) {
             try {
-                DeathRecipient deathRecipient = () -> {
-                    try {
-                        if (alive()) {
-                            destroy();
-                            LOGGER.i("destroy process because the owner is dead");
-                        }
-                    } catch (Throwable e) {
-                        LOGGER.w(e, "failed to destroy process");
-                    }
-                };
                 token.linkToDeath(deathRecipient, 0);
+                synchronized (LINKED) {
+                    LINKED.add(this);
+                }
             } catch (Throwable e) {
                 // The owner died while the process started.
                 LOGGER.w(e, "linkToDeath");
                 destroy();
             }
+        }
+    }
+
+    private void onOwnerDied() {
+        synchronized (LINKED) {
+            LINKED.remove(this);
+        }
+        try {
+            if (alive()) {
+                destroy();
+                LOGGER.i("destroy process because the owner is dead");
+            }
+        } catch (Throwable e) {
+            LOGGER.w(e, "failed to destroy process");
+        }
+    }
+
+    /**
+     * Lets go of the commands that have ended. The link would keep each of them in memory for as long as its owner lives,
+     * and the owner need not ask whether it has ended.
+     */
+    private static void unlinkEnded() {
+        synchronized (LINKED) {
+            LINKED.removeIf(holder -> {
+                if (holder.alive()) return false;
+                try {
+                    holder.token.unlinkToDeath(holder.deathRecipient, 0);
+                } catch (Throwable e) {
+                    // The owner has just died, which ended the link.
+                    LOGGER.w(e, "unlinkToDeath");
+                }
+                return true;
+            });
         }
     }
 
@@ -96,7 +131,7 @@ public class RemoteProcessHolder extends IRemoteProcess.Stub {
     }
 
     @Override
-    public boolean alive() throws RemoteException {
+    public boolean alive() {
         try {
             this.exitValue();
             return false;
