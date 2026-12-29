@@ -30,7 +30,8 @@ public class Logger {
     }
 
     public boolean isLoggable(String tag, int level) {
-        return true;
+        // INFO and above, unless "setprop log.tag.<tag> V" asks for more.
+        return Log.isLoggable(tag, level);
     }
 
     public void v(String msg) {
