@@ -176,12 +176,13 @@ public abstract class Service<
         LOGGER.d("transact: uid=%d, descriptor=%s, code=%d", Binder.getCallingUid(), targetBinder.getInterfaceDescriptor(), targetCode);
         Parcel newData = Parcel.obtain();
         try {
-            newData.appendFrom(data, data.dataPosition(), data.dataAvail());
-        } catch (Throwable tr) {
-            LOGGER.w(tr, "appendFrom");
-            return;
-        }
-        try {
+            try {
+                newData.appendFrom(data, data.dataPosition(), data.dataAvail());
+            } catch (Throwable tr) {
+                LOGGER.w(tr, "appendFrom");
+                // The app would take an empty reply for a call that went well.
+                throw new IllegalStateException("The call could not be passed on: " + tr);
+            }
             long id = Binder.clearCallingIdentity();
             targetBinder.transact(targetCode, newData, reply, targetFlags);
             Binder.restoreCallingIdentity(id);
