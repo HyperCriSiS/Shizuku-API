@@ -12,6 +12,7 @@ import static rikka.shizuku.ShizukuApiConstants.USER_SERVICE_ARG_VERSION_CODE;
 
 import android.annotation.SuppressLint;
 import android.content.ComponentName;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.os.Binder;
 import android.os.Bundle;
@@ -123,7 +124,8 @@ public abstract class UserServiceManager {
         int versionCode = options.getInt(USER_SERVICE_ARG_VERSION_CODE, 1);
         String tag = options.getString(USER_SERVICE_ARG_TAG);
         String processNameSuffix = options.getString(USER_SERVICE_ARG_PROCESS_NAME);
-        boolean debug = options.getBoolean(USER_SERVICE_ARG_DEBUGGABLE, false);
+        // As for the app itself: a debugger can run code of its own, here with the rights of the server.
+        boolean debug = options.getBoolean(USER_SERVICE_ARG_DEBUGGABLE, false) && isDebuggable(packageInfo.applicationInfo);
         boolean noCreate = options.getBoolean(USER_SERVICE_ARG_NO_CREATE, false);
         boolean daemon = options.getBoolean(USER_SERVICE_ARG_DAEMON, true);
         boolean use32Bits = options.getBoolean(USER_SERVICE_ARG_USE_32_BIT_APP_PROCESS, false);
@@ -175,6 +177,10 @@ public abstract class UserServiceManager {
                 return 0;
             }
         }
+    }
+
+    static boolean isDebuggable(ApplicationInfo app) {
+        return (app.flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
     }
 
     /** The same app in a work profile is another app, with data of its own. */
