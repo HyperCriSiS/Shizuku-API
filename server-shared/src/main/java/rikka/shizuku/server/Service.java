@@ -44,7 +44,12 @@ public abstract class Service<
     protected static final Logger LOGGER = new Logger("Service");
 
     public Service() {
-        RishConfig.init(ShizukuApiConstants.BINDER_DESCRIPTOR, 30000);
+        try {
+            RishConfig.init(ShizukuApiConstants.BINDER_DESCRIPTOR, 30000);
+        } catch (LinkageError e) {
+            // Only rish needs the library. The service goes on without it.
+            LOGGER.e(e, "library of rish");
+        }
 
         userServiceManager = onCreateUserServiceManager();
         configManager = onCreateConfigManager();

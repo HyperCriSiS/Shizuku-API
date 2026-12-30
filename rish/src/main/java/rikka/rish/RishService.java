@@ -97,6 +97,10 @@ public abstract class RishService {
             Log.d(TAG, "TRANSACTION_createHost");
 
             enforceCallingPermission("createHost");
+            // An error of the missing library would end the whole service. An exception goes to the caller.
+            if (!RishConfig.isLibraryLoaded()) {
+                throw new IllegalStateException("The service could not load the library of rish");
+            }
 
             if (reply == null || (flags & IBinder.FLAG_ONEWAY) != 0) {
                 return true;
