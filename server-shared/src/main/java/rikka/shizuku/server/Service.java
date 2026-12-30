@@ -196,6 +196,14 @@ public abstract class Service<
         }
     }
 
+    /**
+     * Before Android 9 a script without an interpreter line only starts with the environment left out. Such a command
+     * has no mark, so what it leaves in the background is not found when the access ends.
+     */
+    static boolean startsWithoutEnvironment(String[] env, int sdk, String error) {
+        return env == null && sdk < Build.VERSION_CODES.P && error != null && error.contains("error=8,");
+    }
+
     @Override
     public final int getVersion() {
         enforceCallingPermission("getVersion");
@@ -339,14 +347,20 @@ public abstract class Service<
         // Arguments and environment may carry secrets of the app, and other apps can read the log.
         LOGGER.d("newProcess: uid=%d, program=%s", Binder.getCallingUid(), cmd.length > 0 ? new File(cmd[0]).getName() : null);
 
-        // Before Android 9 a script without an interpreter line only starts with the environment left out.
-        String[] marked = env == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.P ? null
-                : ClientEnv.mark(env, Binder.getCallingUid());
+        String[] marked = ClientEnv.mark(env, Binder.getCallingUid());
+        File folder = dir != null ? new File(dir) : null;
         java.lang.Process process;
         try {
-            process = Runtime.getRuntime().exec(cmd, marked, dir != null ? new File(dir) : null);
+            process = Runtime.getRuntime().exec(cmd, marked, folder);
         } catch (IOException e) {
-            throw new IllegalStateException(e.getMessage());
+            if (!startsWithoutEnvironment(env, Build.VERSION.SDK_INT, e.getMessage())) {
+                throw new IllegalStateException(e.getMessage());
+            }
+            try {
+                process = Runtime.getRuntime().exec(cmd, null, folder);
+            } catch (IOException again) {
+                throw new IllegalStateException(again.getMessage());
+            }
         }
 
         ClientRecord clientRecord = clientManager.findClient(Binder.getCallingUid(), Binder.getCallingPid());

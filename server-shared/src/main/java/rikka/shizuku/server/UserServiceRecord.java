@@ -96,7 +96,10 @@ public abstract class UserServiceRecord {
         try {
             binder.linkToDeath(deathRecipient, 0);
         } catch (Throwable tr) {
+            // The process has already ended, and nothing else would tell.
             LOGGER.w("linkToDeath %s", id);
+            removeSelf();
+            return;
         }
 
         broadcastBinderReceived();
@@ -157,7 +160,12 @@ public abstract class UserServiceRecord {
         HandlerUtil.getMainHandler().removeCallbacks(startTimeoutCallback);
 
         if (service != null) {
-            service.unlinkToDeath(deathRecipient, 0);
+            try {
+                service.unlinkToDeath(deathRecipient, 0);
+            } catch (Throwable tr) {
+                // Never linked: the process ended before that.
+                LOGGER.w("unlinkToDeath %s", id);
+            }
         }
 
         if (service != null && service.isBinderAlive()) {

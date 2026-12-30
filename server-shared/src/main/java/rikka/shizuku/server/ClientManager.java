@@ -47,6 +47,12 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
         return null;
     }
 
+    protected void removeClient(ClientRecord clientRecord) {
+        synchronized (clientRecords) {
+            clientRecords.remove(clientRecord);
+        }
+    }
+
     public ClientRecord requireClient(int callingUid, int callingPid) {
         return requireClient(callingUid, callingPid, false);
     }
