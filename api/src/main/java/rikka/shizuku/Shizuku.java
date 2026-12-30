@@ -39,7 +39,7 @@ public class Shizuku {
     private static volatile IBinder binder;
     private static volatile IShizukuService service;
     private static ApplicationConnection connection;
-    private static long connectionGeneration;
+    private static volatile long connectionGeneration;
 
     private static volatile int serverUid = -1;
     private static volatile int serverApiVersion = -1;
@@ -188,7 +188,6 @@ public class Shizuku {
 
     private static void resetBinderStateLocked(@Nullable ApplicationConnection next) {
         connection = next;
-        connectionGeneration++;
         binderReady = false;
         preV11 = false;
         serverUid = -1;
@@ -199,6 +198,8 @@ public class Shizuku {
         shouldShowRequestPermissionRationale = false;
         service = next == null ? null : IShizukuService.Stub.asInterface(next.remote);
         binder = next == null ? null : next.remote;
+        // Last: who reads the new number also sees the new service.
+        connectionGeneration++;
     }
 
     public interface OnBinderReceivedListener {
@@ -561,16 +562,22 @@ public class Shizuku {
      * @throws IllegalStateException if called before binder is received
      */
     public static int getUid() {
-        if (serverUid != -1) return serverUid;
+        int value = serverUid;
+        if (value != -1) return value;
+        long generation = connectionGeneration;
         try {
-            serverUid = requireService().getUid();
+            value = requireService().getUid();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         } catch (SecurityException e) {
             // Shizuku pre-v11 and permission is not granted
             return -1;
         }
-        return serverUid;
+        synchronized (RECEIVED_LISTENERS) {
+            // Another server may have taken over meanwhile.
+            if (generation == connectionGeneration) serverUid = value;
+        }
+        return value;
     }
 
     /**
@@ -579,16 +586,22 @@ public class Shizuku {
      * @return server version
      */
     public static int getVersion() {
-        if (serverApiVersion != -1) return serverApiVersion;
+        int value = serverApiVersion;
+        if (value != -1) return value;
+        long generation = connectionGeneration;
         try {
-            serverApiVersion = requireService().getVersion();
+            value = requireService().getVersion();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         } catch (SecurityException e) {
             // Shizuku pre-v11 and permission is not granted
             return -1;
         }
-        return serverApiVersion;
+        synchronized (RECEIVED_LISTENERS) {
+            // Another server may have taken over meanwhile.
+            if (generation == connectionGeneration) serverApiVersion = value;
+        }
+        return value;
     }
 
     /**
@@ -622,16 +635,22 @@ public class Shizuku {
      * @since Added from version 6
      */
     public static String getSELinuxContext() {
-        if (serverContext != null) return serverContext;
+        String value = serverContext;
+        if (value != null) return value;
+        long generation = connectionGeneration;
         try {
-            serverContext = requireService().getSELinuxContext();
+            value = requireService().getSELinuxContext();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         } catch (SecurityException e) {
             // Shizuku pre-v11 and permission is not granted
             return null;
         }
-        return serverContext;
+        synchronized (RECEIVED_LISTENERS) {
+            // Another server may have taken over meanwhile.
+            if (generation == connectionGeneration) serverContext = value;
+        }
+        return value;
     }
 
     public static class UserServiceArgs {
@@ -931,12 +950,17 @@ public class Shizuku {
      */
     public static int checkSelfPermission() {
         if (permissionGranted) return PackageManager.PERMISSION_GRANTED;
+        long generation = connectionGeneration;
+        boolean granted;
         try {
-            permissionGranted = requireService().checkSelfPermission();
+            granted = requireService().checkSelfPermission();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         }
-        return permissionGranted ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
+        synchronized (RECEIVED_LISTENERS) {
+            if (generation == connectionGeneration) permissionGranted = granted;
+        }
+        return granted ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
     }
 
     /**
@@ -947,12 +971,17 @@ public class Shizuku {
     public static boolean shouldShowRequestPermissionRationale() {
         if (permissionGranted) return false;
         if (shouldShowRequestPermissionRationale) return true;
+        long generation = connectionGeneration;
+        boolean should;
         try {
-            shouldShowRequestPermissionRationale = requireService().shouldShowRequestPermissionRationale();
+            should = requireService().shouldShowRequestPermissionRationale();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         }
-        return shouldShowRequestPermissionRationale;
+        synchronized (RECEIVED_LISTENERS) {
+            if (generation == connectionGeneration) shouldShowRequestPermissionRationale = should;
+        }
+        return should;
     }
 
     // --------------------- non-app ----------------------
