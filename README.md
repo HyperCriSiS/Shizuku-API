@@ -259,6 +259,8 @@ We also provides [HiddenApiRefinePlugin](https://github.com/RikkaApps/HiddenApiR
   is in the library as well.
 - The other processes of an app that uses `enableMultiProcessSupport` take the service from the provider of the app
   only. Before Android 13 another app could hand them its own binder. The fix is in the library, too.
+- The library uses a service only once it has answered, a moment after its binder arrives. Until then `pingBinder` returns
+  false, so wait for `OnBinderReceivedListener`. `Sui.init` waits for the answer, for a second at most.
 - From thedjchi: a crash in `pingBinder` when the binder dies between checks, and user services on
   MediaTek devices.
 

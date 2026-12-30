@@ -53,6 +53,8 @@ public class Sui {
         IBinder binder = requestBinder();
         if (binder != null) {
             Shizuku.onBinderReceived(binder, packageName);
+            // Callers use Shizuku right after this. The answer usually takes a few milliseconds.
+            Shizuku.awaitAnswer(1000);
             isSui = true;
             return true;
         }

@@ -4,6 +4,7 @@ import static androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP_PREFIX;
 import static rikka.shizuku.ShizukuApiConstants.ATTACH_APPLICATION_API_VERSION;
 import static rikka.shizuku.ShizukuApiConstants.ATTACH_APPLICATION_PACKAGE_NAME;
 import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_PERMISSION_GRANTED;
+import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_SERVER_BINDER;
 import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_SERVER_PATCH_VERSION;
 import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_SERVER_SECONTEXT;
 import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_SERVER_UID;
@@ -22,6 +23,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -74,6 +76,12 @@ public class Shizuku {
         @Override
         public void bindApplication(Bundle data) {
             if (!isCalledByServer()) return;
+            // The real server also answers an app that names this connection as its own. That answer is not for the binder here.
+            IBinder server = data == null ? null : data.getBinder(BIND_APPLICATION_SERVER_BINDER);
+            if (server != null && server != remote) {
+                Log.w("ShizukuApplication", "ignored the answer of another server");
+                return;
+            }
             publishBinderReady(this, data);
         }
 
@@ -176,6 +184,30 @@ public class Shizuku {
             Log.i("ShizukuApplication", "attachApplication");
         } catch (Throwable e) {
             Log.w("ShizukuApplication", Log.getStackTraceString(e));
+            // Else this binder would count as known, and the next time it comes nothing would happen.
+            boolean failed;
+            synchronized (RECEIVED_LISTENERS) {
+                failed = connection == next && !binderReady;
+                if (failed) resetBinderStateLocked(null);
+            }
+            if (failed) unlinkConnection(next);
+        }
+    }
+
+    /** Waits until the server has answered, which it does on another thread. */
+    @RestrictTo(LIBRARY_GROUP_PREFIX)
+    public static void awaitAnswer(long timeoutMs) {
+        long end = SystemClock.elapsedRealtime() + timeoutMs;
+        synchronized (RECEIVED_LISTENERS) {
+            long left;
+            while (connection != null && !binderReady && (left = end - SystemClock.elapsedRealtime()) > 0) {
+                try {
+                    RECEIVED_LISTENERS.wait(left);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
         }
     }
 
@@ -365,6 +397,7 @@ public class Shizuku {
             service = IShizukuService.Stub.asInterface(app.remote);
             binder = app.remote;
             binderReady = true;
+            RECEIVED_LISTENERS.notifyAll();
             listeners = new ArrayList<>(RECEIVED_LISTENERS);
         }
         for (ListenerHolder<OnBinderReceivedListener> listener : listeners) {
