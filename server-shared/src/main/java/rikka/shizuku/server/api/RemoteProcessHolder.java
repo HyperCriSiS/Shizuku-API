@@ -1,5 +1,6 @@
 package rikka.shizuku.server.api;
 
+import android.os.Binder;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
@@ -10,6 +11,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import moe.shizuku.server.IRemoteProcess;
+import rikka.shizuku.server.CallLimit;
 import rikka.shizuku.server.util.Logger;
 import rikka.shizuku.server.util.ParcelFileDescriptorUtil;
 
@@ -113,10 +115,14 @@ public class RemoteProcessHolder extends IRemoteProcess.Stub {
 
     @Override
     public int waitFor() {
+        int uid = Binder.getCallingUid();
+        CallLimit.CALLS.enter(uid);
         try {
             return process.waitFor();
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
+        } finally {
+            CallLimit.CALLS.leave(uid);
         }
     }
 
@@ -142,6 +148,16 @@ public class RemoteProcessHolder extends IRemoteProcess.Stub {
 
     @Override
     public boolean waitForTimeout(long timeout, String unitName) throws RemoteException {
+        int uid = Binder.getCallingUid();
+        CallLimit.CALLS.enter(uid);
+        try {
+            return waitUntil(timeout, unitName);
+        } finally {
+            CallLimit.CALLS.leave(uid);
+        }
+    }
+
+    private boolean waitUntil(long timeout, String unitName) {
         TimeUnit unit = TimeUnit.valueOf(unitName);
         long startTime = System.nanoTime();
         long rem = unit.toNanos(timeout);
