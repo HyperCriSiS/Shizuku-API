@@ -185,12 +185,14 @@ public class Shizuku {
         } catch (Throwable e) {
             Log.w("ShizukuApplication", Log.getStackTraceString(e));
             // Else this binder would count as known, and the next time it comes nothing would happen.
-            boolean failed;
+            long generation;
             synchronized (RECEIVED_LISTENERS) {
-                failed = connection == next && !binderReady;
-                if (failed) resetBinderStateLocked(null);
+                if (connection != next || binderReady) return;
+                resetBinderStateLocked(null);
+                generation = connectionGeneration;
             }
-            if (failed) unlinkConnection(next);
+            unlinkConnection(next);
+            scheduleBinderDeadListeners(generation);
         }
     }
 
@@ -248,6 +250,8 @@ public class Shizuku {
         binder = null;
         // Last: who reads the new number no longer sees the old service.
         connectionGeneration++;
+        // Ends a wait for the answer of the old connection.
+        RECEIVED_LISTENERS.notifyAll();
     }
 
     public interface OnBinderReceivedListener {
