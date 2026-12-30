@@ -14,6 +14,8 @@ import static rikka.shizuku.ShizukuApiConstants.REQUEST_PERMISSION_REPLY_ALLOWED
 import android.content.ComponentName;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.os.Binder;
+import android.os.Process;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -58,13 +60,26 @@ public class Shizuku {
             this.remote = remote;
         }
 
+        /**
+         * The server runs as root or shell, which no app does. An app that passes its own binder off as the
+         * server can not give this answer, so its binder is never used.
+         */
+        private static boolean isCalledByServer() {
+            int uid = Binder.getCallingUid();
+            if (uid == 0 || uid == Process.SHELL_UID) return true;
+            Log.w("ShizukuApplication", "ignored a call from uid " + uid);
+            return false;
+        }
+
         @Override
         public void bindApplication(Bundle data) {
+            if (!isCalledByServer()) return;
             publishBinderReady(this, data);
         }
 
         @Override
         public void dispatchRequestPermissionResult(int requestCode, Bundle data) {
+            if (!isCalledByServer()) return;
             synchronized (RECEIVED_LISTENERS) {
                 if (connection != this) return;
             }
@@ -131,7 +146,7 @@ public class Shizuku {
         ApplicationConnection previous;
         ApplicationConnection next;
         synchronized (RECEIVED_LISTENERS) {
-            if (binder == newBinder) return;
+            if (connection != null && connection.remote == newBinder) return;
             previous = connection;
             next = new ApplicationConnection(newBinder);
             resetBinderStateLocked(next);
@@ -196,9 +211,10 @@ public class Shizuku {
         serverContext = null;
         permissionGranted = false;
         shouldShowRequestPermissionRationale = false;
-        service = next == null ? null : IShizukuService.Stub.asInterface(next.remote);
-        binder = next == null ? null : next.remote;
-        // Last: who reads the new number also sees the new service.
+        // Set once the server has answered.
+        service = null;
+        binder = null;
+        // Last: who reads the new number no longer sees the old service.
         connectionGeneration++;
     }
 
@@ -346,6 +362,8 @@ public class Shizuku {
                 permissionGranted = data.getBoolean(BIND_APPLICATION_PERMISSION_GRANTED, false);
                 shouldShowRequestPermissionRationale = data.getBoolean(BIND_APPLICATION_SHOULD_SHOW_REQUEST_PERMISSION_RATIONALE, false);
             }
+            service = IShizukuService.Stub.asInterface(app.remote);
+            binder = app.remote;
             binderReady = true;
             listeners = new ArrayList<>(RECEIVED_LISTENERS);
         }

@@ -1,6 +1,5 @@
 package rikka.shizuku.server.api;
 
-import android.os.Binder;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
@@ -24,12 +23,15 @@ public class RemoteProcessHolder extends IRemoteProcess.Stub {
 
     private final Process process;
     private final IBinder token;
+    private final int limitedUid;
     private final DeathRecipient deathRecipient = this::onOwnerDied;
     private ParcelFileDescriptor in;
     private ParcelFileDescriptor out;
 
-    public RemoteProcessHolder(Process process, IBinder token) {
+    /** @param limitedUid the app the command belongs to, whose calls are limited, or -1 for none */
+    public RemoteProcessHolder(Process process, IBinder token, int limitedUid) {
         this.process = process;
+        this.limitedUid = limitedUid;
         this.token = token;
 
         unlinkEnded();
@@ -115,14 +117,13 @@ public class RemoteProcessHolder extends IRemoteProcess.Stub {
 
     @Override
     public int waitFor() {
-        int uid = Binder.getCallingUid();
-        CallLimit.CALLS.enter(uid);
+        if (limitedUid != -1) CallLimit.CALLS.enter(limitedUid);
         try {
             return process.waitFor();
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
         } finally {
-            CallLimit.CALLS.leave(uid);
+            if (limitedUid != -1) CallLimit.CALLS.leave(limitedUid);
         }
     }
 
@@ -148,12 +149,11 @@ public class RemoteProcessHolder extends IRemoteProcess.Stub {
 
     @Override
     public boolean waitForTimeout(long timeout, String unitName) throws RemoteException {
-        int uid = Binder.getCallingUid();
-        CallLimit.CALLS.enter(uid);
+        if (limitedUid != -1) CallLimit.CALLS.enter(limitedUid);
         try {
             return waitUntil(timeout, unitName);
         } finally {
-            CallLimit.CALLS.leave(uid);
+            if (limitedUid != -1) CallLimit.CALLS.leave(limitedUid);
         }
     }
 

@@ -1,5 +1,7 @@
 package rikka.shizuku.server;
 
+import java.util.List;
+import java.util.Arrays;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
@@ -145,6 +147,9 @@ public abstract class Service<
      */
     public static final String PROOF_DESCRIPTOR = "moe.shizuku.privileged.api.ServerProof";
 
+    private static final List<String> CLIENT_CALLBACKS = Arrays.asList(
+            "moe.shizuku.server.IShizukuApplication", "moe.shizuku.server.IShizukuServiceConnection", "moe.shizuku.server.ITsuyuEventListener");
+
     public final void transactRemote(Parcel data, Parcel reply, int flags) throws RemoteException {
         enforceCallingPermission("transactRemote");
 
@@ -162,6 +167,13 @@ public abstract class Service<
         if (PROOF_DESCRIPTOR.equals(targetBinder.getInterfaceDescriptor())) {
             String msg = "Permission Denial: transactRemote from pid=" + Binder.getCallingPid()
                     + " targets the server proof of the manager";
+            LOGGER.w(msg);
+            throw new SecurityException(msg);
+        }
+        // The same for the callbacks through which the server answers its apps: they take a call from it as its word.
+        if (CLIENT_CALLBACKS.contains(targetBinder.getInterfaceDescriptor())) {
+            String msg = "Permission Denial: transactRemote from pid=" + Binder.getCallingPid()
+                    + " targets a callback of the server";
             LOGGER.w(msg);
             throw new SecurityException(msg);
         }
@@ -366,7 +378,13 @@ public abstract class Service<
         ClientRecord clientRecord = clientManager.findClient(Binder.getCallingUid(), Binder.getCallingPid());
         IBinder token = clientRecord != null ? clientRecord.client.asBinder() : null;
 
-        return new RemoteProcessHolder(process, token);
+        int uid = Binder.getCallingUid();
+        return new RemoteProcessHolder(process, token, limitsCalls(uid) ? uid : -1);
+    }
+
+    /** Whether the calls of this UID count for {@link CallLimit}. */
+    protected boolean limitsCalls(int uid) {
+        return true;
     }
 
     @CallSuper

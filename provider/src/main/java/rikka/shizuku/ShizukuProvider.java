@@ -209,7 +209,8 @@ public class ShizukuProvider extends ContentProvider {
     }
 
     private void handleSendBinder(@NonNull Bundle extras) {
-        if (Shizuku.pingBinder()) {
+        // One that claims to be too old cannot prove what it is, so it gives way to the next one.
+        if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
             Log.d(TAG, "sendBinder is called when already a living binder");
             return;
         }
