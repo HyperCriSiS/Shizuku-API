@@ -45,10 +45,13 @@ class ShizukuServiceConnection extends IShizukuServiceConnection.Stub {
         }
     }
 
-    public void removeConnection(@Nullable ServiceConnection conn) {
-        if (conn != null) {
-            connections.remove(conn);
-        }
+    /** @return whether it was there */
+    public boolean removeConnection(@Nullable ServiceConnection conn) {
+        return conn != null && connections.remove(conn);
+    }
+
+    boolean hasConnections() {
+        return !connections.isEmpty();
     }
 
     public void clearConnections() {

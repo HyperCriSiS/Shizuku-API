@@ -836,6 +836,8 @@ public class Shizuku {
      * You need to implement a "destroy" method in your service,
      * or the service will not be killed.
      *
+     * @param conn   With remove false, the connection to end. The others to the same service stay. All end if it is
+     *               null or not connected.
      * @param remove Remove (kill) the remote user service.
      * @see Shizuku#bindUserService(UserServiceArgs, ServiceConnection)
      */
@@ -858,6 +860,11 @@ public class Shizuku {
              */
 
             ShizukuServiceConnection connection = ShizukuServiceConnections.get(args);
+
+            // The other connections of the app to this service go on.
+            if (connection.removeConnection(conn) && connection.hasConnections()) {
+                return;
+            }
 
             /*
              * For newer versions of the server, we can just call removeUserService with remove=false.
