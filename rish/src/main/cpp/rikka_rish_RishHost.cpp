@@ -170,19 +170,16 @@ static jintArray RishHost_startHost(
         env->SetIntArrayRegion(result, 0, 2, descriptors);
         return result;
     } else {
+        // No LOGD from here to exec: another thread may have held the lock of the log at the fork.
         if (setsid() < 0) {
             PLOGE("setsid");
             _exit(1);
         }
 
         if (pdir) {
-            LOGD("attempt to chdir %s", pdir);
-
             if (access(pdir, X_OK) == 0) {
                 if (chdir(pdir) == -1) {
                     PLOGE("chdir %s", pdir);
-                } else {
-                    LOGD("chdir %s", pdir);
                 }
             } else {
                 PLOGE("access %s", pdir);
@@ -200,9 +197,6 @@ static jintArray RishHost_startHost(
             if ((pts = open(pts_slave, O_RDWR)) == -1) {
                 PLOGE("open %s", pts_slave);
             }
-            LOGD("pts %d", pts);
-        } else {
-            LOGD("no need pts");
         }
 
         if (in_tty && !out_tty && !err_tty && pts != -1) {

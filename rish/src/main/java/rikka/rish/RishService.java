@@ -11,6 +11,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.lang.ref.WeakReference;
+import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -19,10 +20,15 @@ public abstract class RishService {
 
     private static final String TAG = "RishService";
 
-    private static final ConcurrentHashMap<Integer, RishHost> HOSTS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, RishHost> HOSTS = new ConcurrentHashMap<>();
     private static final ScheduledThreadPoolExecutor EXPIRY = new ScheduledThreadPoolExecutor(1);
 
     private static final boolean IS_ROOT = Os.getuid() == 0;
+
+    /** The process of the caller. Its PID alone may belong to another app later. */
+    private static long caller() {
+        return (long) Binder.getCallingUid() << 32 | Binder.getCallingPid();
+    }
 
     private void createHost(
             String[] args, String[] env, String dir,
@@ -30,7 +36,7 @@ public abstract class RishService {
             ParcelFileDescriptor stdin, ParcelFileDescriptor stdout, ParcelFileDescriptor stderr,
             IBinder lifetime) {
 
-        int callingPid = Binder.getCallingPid();
+        long caller = caller();
 
         // Termux app set PATH and LD_PRELOAD to Termux's internal path.
         // Adb does not have sufficient permissions to access such places.
@@ -56,18 +62,18 @@ public abstract class RishService {
         WeakReference<RishHost> reference = new WeakReference<>(host);
         host.start(lifetime, () -> EXPIRY.schedule(() -> {
             RishHost expired = reference.get();
-            if (expired != null) HOSTS.remove(callingPid, expired);
+            if (expired != null) HOSTS.remove(caller, expired);
         }, 5, TimeUnit.MINUTES));
-        HOSTS.put(callingPid, host);
+        HOSTS.put(caller, host);
         Log.d(TAG, "Forked " + host.getPid());
     }
 
     private void setWindowSize(long size) {
-        int callingPid = Binder.getCallingPid();
+        long caller = caller();
 
-        RishHost host = HOSTS.get(callingPid);
+        RishHost host = HOSTS.get(caller);
         if (host == null) {
-            Log.d(TAG, "Not existing host created by " + callingPid);
+            Log.d(TAG, "Not existing host created by " + caller);
             return;
         }
 
@@ -75,16 +81,16 @@ public abstract class RishService {
     }
 
     private int getExitCode() {
-        int callingPid = Binder.getCallingPid();
+        long caller = caller();
 
-        RishHost host = HOSTS.get(callingPid);
+        RishHost host = HOSTS.get(caller);
         if (host == null) {
-            Log.d(TAG, "Not existing host created by " + callingPid);
+            Log.d(TAG, "Not existing host created by " + caller);
             return -1;
         }
 
         int result = host.getExitCode();
-        if (result != RishHost.EXIT_PENDING && !HOSTS.remove(callingPid, host)) {
+        if (result != RishHost.EXIT_PENDING && !HOSTS.remove(caller, host)) {
             return -1;
         }
         return result;
@@ -125,6 +131,10 @@ public abstract class RishService {
                 stderr = data.readFileDescriptor();
             }
             IBinder lifetime = data.dataAvail() > 0 ? data.readStrongBinder() : null;
+            if (args == null || Arrays.asList(args).contains(null)) {
+                // Before the files are taken over, which nobody would close then.
+                throw new IllegalArgumentException("args");
+            }
             createHost(args, env, dir, tty, stdin, stdout, stderr, lifetime);
             reply.writeNoException();
             return true;
