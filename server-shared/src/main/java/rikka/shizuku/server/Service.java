@@ -1,5 +1,7 @@
 package rikka.shizuku.server;
 
+import java.util.List;
+import java.util.Arrays;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
@@ -44,7 +46,12 @@ public abstract class Service<
     protected static final Logger LOGGER = new Logger("Service");
 
     public Service() {
-        RishConfig.init(ShizukuApiConstants.BINDER_DESCRIPTOR, 30000);
+        try {
+            RishConfig.init(ShizukuApiConstants.BINDER_DESCRIPTOR, 30000);
+        } catch (LinkageError e) {
+            // Only rish needs the library. The service goes on without it.
+            LOGGER.e(e, "library of rish");
+        }
 
         userServiceManager = onCreateUserServiceManager();
         configManager = onCreateConfigManager();
@@ -140,6 +147,9 @@ public abstract class Service<
      */
     public static final String PROOF_DESCRIPTOR = "moe.shizuku.privileged.api.ServerProof";
 
+    private static final List<String> CLIENT_CALLBACKS = Arrays.asList(
+            "moe.shizuku.server.IShizukuApplication", "moe.shizuku.server.IShizukuServiceConnection", "moe.shizuku.server.ITsuyuEventListener");
+
     public final void transactRemote(Parcel data, Parcel reply, int flags) throws RemoteException {
         enforceCallingPermission("transactRemote");
 
@@ -157,6 +167,13 @@ public abstract class Service<
         if (PROOF_DESCRIPTOR.equals(targetBinder.getInterfaceDescriptor())) {
             String msg = "Permission Denial: transactRemote from pid=" + Binder.getCallingPid()
                     + " targets the server proof of the manager";
+            LOGGER.w(msg);
+            throw new SecurityException(msg);
+        }
+        // The same for the callbacks through which the server answers its apps: they take a call from it as its word.
+        if (CLIENT_CALLBACKS.contains(targetBinder.getInterfaceDescriptor())) {
+            String msg = "Permission Denial: transactRemote from pid=" + Binder.getCallingPid()
+                    + " targets a callback of the server";
             LOGGER.w(msg);
             throw new SecurityException(msg);
         }
@@ -189,6 +206,14 @@ public abstract class Service<
         } finally {
             newData.recycle();
         }
+    }
+
+    /**
+     * Before Android 9 a script without an interpreter line only starts with the environment left out. Such a command
+     * has no mark, so what it leaves in the background is not found when the access ends.
+     */
+    static boolean startsWithoutEnvironment(String[] env, int sdk, String error) {
+        return env == null && sdk < Build.VERSION_CODES.P && error != null && error.contains("error=8,");
     }
 
     @Override
@@ -334,20 +359,32 @@ public abstract class Service<
         // Arguments and environment may carry secrets of the app, and other apps can read the log.
         LOGGER.d("newProcess: uid=%d, program=%s", Binder.getCallingUid(), cmd.length > 0 ? new File(cmd[0]).getName() : null);
 
-        // Before Android 9 a script without an interpreter line only starts with the environment left out.
-        String[] marked = env == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.P ? null
-                : ClientEnv.mark(env, Binder.getCallingUid());
+        String[] marked = ClientEnv.mark(env, Binder.getCallingUid());
+        File folder = dir != null ? new File(dir) : null;
         java.lang.Process process;
         try {
-            process = Runtime.getRuntime().exec(cmd, marked, dir != null ? new File(dir) : null);
+            process = Runtime.getRuntime().exec(cmd, marked, folder);
         } catch (IOException e) {
-            throw new IllegalStateException(e.getMessage());
+            if (!startsWithoutEnvironment(env, Build.VERSION.SDK_INT, e.getMessage())) {
+                throw new IllegalStateException(e.getMessage());
+            }
+            try {
+                process = Runtime.getRuntime().exec(cmd, null, folder);
+            } catch (IOException again) {
+                throw new IllegalStateException(again.getMessage());
+            }
         }
 
         ClientRecord clientRecord = clientManager.findClient(Binder.getCallingUid(), Binder.getCallingPid());
         IBinder token = clientRecord != null ? clientRecord.client.asBinder() : null;
 
-        return new RemoteProcessHolder(process, token);
+        int uid = Binder.getCallingUid();
+        return new RemoteProcessHolder(process, token, limitsCalls(uid) ? uid : -1);
+    }
+
+    /** Whether the calls of this UID count for {@link CallLimit}. */
+    protected boolean limitsCalls(int uid) {
+        return true;
     }
 
     @CallSuper

@@ -4,6 +4,7 @@ import static androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP_PREFIX;
 import static rikka.shizuku.ShizukuApiConstants.ATTACH_APPLICATION_API_VERSION;
 import static rikka.shizuku.ShizukuApiConstants.ATTACH_APPLICATION_PACKAGE_NAME;
 import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_PERMISSION_GRANTED;
+import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_SERVER_BINDER;
 import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_SERVER_PATCH_VERSION;
 import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_SERVER_SECONTEXT;
 import static rikka.shizuku.ShizukuApiConstants.BIND_APPLICATION_SERVER_UID;
@@ -14,12 +15,15 @@ import static rikka.shizuku.ShizukuApiConstants.REQUEST_PERMISSION_REPLY_ALLOWED
 import android.content.ComponentName;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.os.Binder;
+import android.os.Process;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -39,7 +43,7 @@ public class Shizuku {
     private static volatile IBinder binder;
     private static volatile IShizukuService service;
     private static ApplicationConnection connection;
-    private static long connectionGeneration;
+    private static volatile long connectionGeneration;
 
     private static volatile int serverUid = -1;
     private static volatile int serverApiVersion = -1;
@@ -58,13 +62,32 @@ public class Shizuku {
             this.remote = remote;
         }
 
+        /**
+         * The server runs as root or shell, which no app does. An app that passes its own binder off as the
+         * server can not give this answer, so its binder is never used.
+         */
+        private static boolean isCalledByServer() {
+            int uid = Binder.getCallingUid();
+            if (uid == 0 || uid == Process.SHELL_UID) return true;
+            Log.w("ShizukuApplication", "ignored a call from uid " + uid);
+            return false;
+        }
+
         @Override
         public void bindApplication(Bundle data) {
+            if (!isCalledByServer()) return;
+            // The real server also answers an app that names this connection as its own. That answer is not for the binder here.
+            IBinder server = data == null ? null : data.getBinder(BIND_APPLICATION_SERVER_BINDER);
+            if (server != null && server != remote) {
+                Log.w("ShizukuApplication", "ignored the answer of another server");
+                return;
+            }
             publishBinderReady(this, data);
         }
 
         @Override
         public void dispatchRequestPermissionResult(int requestCode, Bundle data) {
+            if (!isCalledByServer()) return;
             synchronized (RECEIVED_LISTENERS) {
                 if (connection != this) return;
             }
@@ -131,7 +154,7 @@ public class Shizuku {
         ApplicationConnection previous;
         ApplicationConnection next;
         synchronized (RECEIVED_LISTENERS) {
-            if (binder == newBinder) return;
+            if (connection != null && connection.remote == newBinder) return;
             previous = connection;
             next = new ApplicationConnection(newBinder);
             resetBinderStateLocked(next);
@@ -161,6 +184,32 @@ public class Shizuku {
             Log.i("ShizukuApplication", "attachApplication");
         } catch (Throwable e) {
             Log.w("ShizukuApplication", Log.getStackTraceString(e));
+            // Else this binder would count as known, and the next time it comes nothing would happen.
+            long generation;
+            synchronized (RECEIVED_LISTENERS) {
+                if (connection != next || binderReady) return;
+                resetBinderStateLocked(null);
+                generation = connectionGeneration;
+            }
+            unlinkConnection(next);
+            scheduleBinderDeadListeners(generation);
+        }
+    }
+
+    /** Waits until the server has answered, which it does on another thread. */
+    @RestrictTo(LIBRARY_GROUP_PREFIX)
+    public static void awaitAnswer(long timeoutMs) {
+        long end = SystemClock.elapsedRealtime() + timeoutMs;
+        synchronized (RECEIVED_LISTENERS) {
+            long left;
+            while (connection != null && !binderReady && (left = end - SystemClock.elapsedRealtime()) > 0) {
+                try {
+                    RECEIVED_LISTENERS.wait(left);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
         }
     }
 
@@ -188,7 +237,6 @@ public class Shizuku {
 
     private static void resetBinderStateLocked(@Nullable ApplicationConnection next) {
         connection = next;
-        connectionGeneration++;
         binderReady = false;
         preV11 = false;
         serverUid = -1;
@@ -197,8 +245,13 @@ public class Shizuku {
         serverContext = null;
         permissionGranted = false;
         shouldShowRequestPermissionRationale = false;
-        service = next == null ? null : IShizukuService.Stub.asInterface(next.remote);
-        binder = next == null ? null : next.remote;
+        // Set once the server has answered.
+        service = null;
+        binder = null;
+        // Last: who reads the new number no longer sees the old service.
+        connectionGeneration++;
+        // Ends a wait for the answer of the old connection.
+        RECEIVED_LISTENERS.notifyAll();
     }
 
     public interface OnBinderReceivedListener {
@@ -345,7 +398,10 @@ public class Shizuku {
                 permissionGranted = data.getBoolean(BIND_APPLICATION_PERMISSION_GRANTED, false);
                 shouldShowRequestPermissionRationale = data.getBoolean(BIND_APPLICATION_SHOULD_SHOW_REQUEST_PERMISSION_RATIONALE, false);
             }
+            service = IShizukuService.Stub.asInterface(app.remote);
+            binder = app.remote;
             binderReady = true;
+            RECEIVED_LISTENERS.notifyAll();
             listeners = new ArrayList<>(RECEIVED_LISTENERS);
         }
         for (ListenerHolder<OnBinderReceivedListener> listener : listeners) {
@@ -561,16 +617,22 @@ public class Shizuku {
      * @throws IllegalStateException if called before binder is received
      */
     public static int getUid() {
-        if (serverUid != -1) return serverUid;
+        int value = serverUid;
+        if (value != -1) return value;
+        long generation = connectionGeneration;
         try {
-            serverUid = requireService().getUid();
+            value = requireService().getUid();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         } catch (SecurityException e) {
             // Shizuku pre-v11 and permission is not granted
             return -1;
         }
-        return serverUid;
+        synchronized (RECEIVED_LISTENERS) {
+            // Another server may have taken over meanwhile.
+            if (generation == connectionGeneration) serverUid = value;
+        }
+        return value;
     }
 
     /**
@@ -579,16 +641,22 @@ public class Shizuku {
      * @return server version
      */
     public static int getVersion() {
-        if (serverApiVersion != -1) return serverApiVersion;
+        int value = serverApiVersion;
+        if (value != -1) return value;
+        long generation = connectionGeneration;
         try {
-            serverApiVersion = requireService().getVersion();
+            value = requireService().getVersion();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         } catch (SecurityException e) {
             // Shizuku pre-v11 and permission is not granted
             return -1;
         }
-        return serverApiVersion;
+        synchronized (RECEIVED_LISTENERS) {
+            // Another server may have taken over meanwhile.
+            if (generation == connectionGeneration) serverApiVersion = value;
+        }
+        return value;
     }
 
     /**
@@ -622,16 +690,22 @@ public class Shizuku {
      * @since Added from version 6
      */
     public static String getSELinuxContext() {
-        if (serverContext != null) return serverContext;
+        String value = serverContext;
+        if (value != null) return value;
+        long generation = connectionGeneration;
         try {
-            serverContext = requireService().getSELinuxContext();
+            value = requireService().getSELinuxContext();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         } catch (SecurityException e) {
             // Shizuku pre-v11 and permission is not granted
             return null;
         }
-        return serverContext;
+        synchronized (RECEIVED_LISTENERS) {
+            // Another server may have taken over meanwhile.
+            if (generation == connectionGeneration) serverContext = value;
+        }
+        return value;
     }
 
     public static class UserServiceArgs {
@@ -836,6 +910,8 @@ public class Shizuku {
      * You need to implement a "destroy" method in your service,
      * or the service will not be killed.
      *
+     * @param conn   With remove false, the connection to end. The others to the same service stay. All end if it is
+     *               null or not connected.
      * @param remove Remove (kill) the remote user service.
      * @see Shizuku#bindUserService(UserServiceArgs, ServiceConnection)
      */
@@ -858,6 +934,11 @@ public class Shizuku {
              */
 
             ShizukuServiceConnection connection = ShizukuServiceConnections.get(args);
+
+            // The other connections of the app to this service go on.
+            if (connection.removeConnection(conn) && connection.hasConnections()) {
+                return;
+            }
 
             /*
              * For newer versions of the server, we can just call removeUserService with remove=false.
@@ -924,12 +1005,17 @@ public class Shizuku {
      */
     public static int checkSelfPermission() {
         if (permissionGranted) return PackageManager.PERMISSION_GRANTED;
+        long generation = connectionGeneration;
+        boolean granted;
         try {
-            permissionGranted = requireService().checkSelfPermission();
+            granted = requireService().checkSelfPermission();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         }
-        return permissionGranted ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
+        synchronized (RECEIVED_LISTENERS) {
+            if (generation == connectionGeneration) permissionGranted = granted;
+        }
+        return granted ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
     }
 
     /**
@@ -940,12 +1026,17 @@ public class Shizuku {
     public static boolean shouldShowRequestPermissionRationale() {
         if (permissionGranted) return false;
         if (shouldShowRequestPermissionRationale) return true;
+        long generation = connectionGeneration;
+        boolean should;
         try {
-            shouldShowRequestPermissionRationale = requireService().shouldShowRequestPermissionRationale();
+            should = requireService().shouldShowRequestPermissionRationale();
         } catch (RemoteException e) {
             throw rethrowAsRuntimeException(e);
         }
-        return shouldShowRequestPermissionRationale;
+        synchronized (RECEIVED_LISTENERS) {
+            if (generation == connectionGeneration) shouldShowRequestPermissionRationale = should;
+        }
+        return should;
     }
 
     // --------------------- non-app ----------------------

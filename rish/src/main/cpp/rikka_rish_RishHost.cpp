@@ -170,39 +170,24 @@ static jintArray RishHost_startHost(
         env->SetIntArrayRegion(result, 0, 2, descriptors);
         return result;
     } else {
+        // Nothing is logged from here to exec: another thread may have held the lock of the log at the fork.
         if (setsid() < 0) {
-            PLOGE("setsid");
             _exit(1);
         }
 
         if (pdir) {
-            LOGD("attempt to chdir %s", pdir);
-
-            if (access(pdir, X_OK) == 0) {
-                if (chdir(pdir) == -1) {
-                    PLOGE("chdir %s", pdir);
-                } else {
-                    LOGD("chdir %s", pdir);
-                }
-            } else {
-                PLOGE("access %s", pdir);
-            }
+            // Stays where the server is if the folder is not open to it, like the private one of a terminal app.
+            (void) !chdir(pdir);
         }
 
         int pts = -1;
         if (tty) {
             char pts_slave[PATH_MAX]{0};
             if (ptsname_r(ptmx, pts_slave, PATH_MAX - 1) == -1) {
-                PLOGE("ptsname_r");
                 _exit(1);
             }
 
-            if ((pts = open(pts_slave, O_RDWR)) == -1) {
-                PLOGE("open %s", pts_slave);
-            }
-            LOGD("pts %d", pts);
-        } else {
-            LOGD("no need pts");
+            pts = open(pts_slave, O_RDWR);
         }
 
         if (in_tty && !out_tty && !err_tty && pts != -1) {

@@ -2,7 +2,6 @@ pluginManagement {
     repositories {
         google()
         mavenCentral()
-        mavenLocal()
     }
     plugins {
         id("com.android.application") version "8.10.0"
@@ -31,7 +30,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        mavenLocal()
     }
     versionCatalogs {
         libs {

@@ -7,6 +7,7 @@ import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteCallbackList;
 
+import java.io.File;
 import java.util.UUID;
 
 import moe.shizuku.server.IShizukuServiceConnection;
@@ -15,7 +16,10 @@ import rikka.shizuku.server.util.Logger;
 
 public abstract class UserServiceRecord {
 
+    private static final long START_CHECK_MILLIS = 500;
+
     private Runnable startTimeoutCallback;
+    private volatile boolean destroyed;
 
     private class ConnectionList extends RemoteCallbackList<IShizukuServiceConnection> {
 
@@ -32,7 +36,7 @@ public abstract class UserServiceRecord {
     public String token;
     /** Names the record in logs and in the environment of its process. Unlike the token it is no secret. */
     public final String id = UUID.randomUUID().toString();
-    public IBinder service;
+    public volatile IBinder service;
     public final RemoteCallbackList<IShizukuServiceConnection> callbacks = new ConnectionList();
     public boolean daemon;
     public boolean starting;
@@ -65,6 +69,19 @@ public abstract class UserServiceRecord {
         HandlerUtil.getMainHandler().postDelayed(startTimeoutCallback, timeoutMillis);
     }
 
+    /** Reports a process that ends before it has sent its binder at once, and not only when its time is over. */
+    void watchStart(File process) {
+        HandlerUtil.getMainHandler().postDelayed(() -> {
+            if (service != null || destroyed) return;
+            if (process.exists()) {
+                watchStart(process);
+            } else {
+                LOGGER.w("The process of service record %s ended before it was ready", id);
+                onStartTimeout();
+            }
+        }, START_CHECK_MILLIS);
+    }
+
     public void setDaemon(boolean daemon) {
         this.daemon = daemon;
     }
@@ -79,7 +96,10 @@ public abstract class UserServiceRecord {
         try {
             binder.linkToDeath(deathRecipient, 0);
         } catch (Throwable tr) {
+            // The process has already ended, and nothing else would tell.
             LOGGER.w("linkToDeath %s", id);
+            removeSelf();
+            return;
         }
 
         broadcastBinderReceived();
@@ -135,11 +155,17 @@ public abstract class UserServiceRecord {
     public abstract void removeSelfIfUnused();
 
     public void destroy() {
+        destroyed = true;
         // The start may have failed, or nobody waits for it anymore.
         HandlerUtil.getMainHandler().removeCallbacks(startTimeoutCallback);
 
         if (service != null) {
-            service.unlinkToDeath(deathRecipient, 0);
+            try {
+                service.unlinkToDeath(deathRecipient, 0);
+            } catch (Throwable tr) {
+                // Never linked: the process ended before that.
+                LOGGER.w("unlinkToDeath %s", id);
+            }
         }
 
         if (service != null && service.isBinderAlive()) {

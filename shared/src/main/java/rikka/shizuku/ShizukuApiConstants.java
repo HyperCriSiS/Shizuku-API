@@ -33,6 +33,8 @@ public class ShizukuApiConstants {
     // bind application
     public static final String BIND_APPLICATION_SERVER_VERSION = "shizuku:attach-reply-version";
     public static final String BIND_APPLICATION_SERVER_PATCH_VERSION = "shizuku:attach-reply-patch-version";
+    /** The binder of the server that answers. Older servers do not name it. */
+    public static final String BIND_APPLICATION_SERVER_BINDER = "shizuku:attach-reply-binder";
     public static final String BIND_APPLICATION_SERVER_UID = "shizuku:attach-reply-uid";
     public static final String BIND_APPLICATION_SERVER_SECONTEXT = "shizuku:attach-reply-secontext";
     public static final String BIND_APPLICATION_PERMISSION_GRANTED = "shizuku:attach-reply-permission-granted";

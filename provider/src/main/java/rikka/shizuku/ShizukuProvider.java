@@ -84,6 +84,8 @@ public class ShizukuProvider extends ContentProvider {
 
     private static boolean enableSuiInitialization = true;
 
+    private boolean announcesBinder = false;
+
     public static void setIsProviderProcess(boolean isProviderProcess) {
         ShizukuProvider.isProviderProcess = isProviderProcess;
     }
@@ -209,7 +211,8 @@ public class ShizukuProvider extends ContentProvider {
     }
 
     private void handleSendBinder(@NonNull Bundle extras) {
-        if (Shizuku.pingBinder()) {
+        // One that claims to be too old cannot prove what it is, so it gives way to the next one.
+        if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
             Log.d(TAG, "sendBinder is called when already a living binder");
             return;
         }
@@ -218,17 +221,25 @@ public class ShizukuProvider extends ContentProvider {
         if (container != null && container.binder != null) {
             Log.d(TAG, "binder received");
 
+            announceBinder();
             Shizuku.onBinderReceived(container.binder, getContext().getPackageName());
-
-            if (enableMultiProcess) {
-                Log.d(TAG, "broadcast binder");
-
-                Intent intent = new Intent(ACTION_BINDER_RECEIVED)
-                        .putExtra(EXTRA_BINDER, container)
-                        .setPackage(getContext().getPackageName());
-                getContext().sendBroadcast(intent);
-            }
         }
+    }
+
+    /**
+     * Tells the other processes once the server has answered. Before that they would ask for the binder in vain.
+     */
+    private synchronized void announceBinder() {
+        if (!enableMultiProcess || announcesBinder) return;
+        announcesBinder = true;
+        Shizuku.addBinderReceivedListener(() -> {
+            Log.d(TAG, "broadcast binder");
+
+            Intent intent = new Intent(ACTION_BINDER_RECEIVED)
+                    .putExtra(EXTRA_BINDER, new BinderContainer(Shizuku.getBinder()))
+                    .setPackage(getContext().getPackageName());
+            getContext().sendBroadcast(intent);
+        });
     }
 
     private boolean handleGetBinder(@NonNull Bundle reply) {

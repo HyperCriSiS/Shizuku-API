@@ -16,6 +16,7 @@ public class RishConfig {
     private static String interfaceToken;
     private static int transactionCodeStart;
     private static String libraryPath;
+    private static boolean libraryLoaded;
 
     static IBinder getBinder() {
         return binder;
@@ -29,6 +30,10 @@ public class RishConfig {
         return transactionCodeStart + code;
     }
 
+    static boolean isLibraryLoaded() {
+        return libraryLoaded;
+    }
+
     public static void setLibraryPath(String path) {
         libraryPath = path;
     }
@@ -40,6 +45,7 @@ public class RishConfig {
         } else {
             System.load(libraryPath + "/librish.so");
         }
+        libraryLoaded = true;
     }
 
     public static void init(String interfaceToken, int transactionCodeStart) {

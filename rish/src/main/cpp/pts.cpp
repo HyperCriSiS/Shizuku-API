@@ -4,6 +4,8 @@
 #include <fcntl.h>
 #include <cstdlib>
 #include <android/log.h>
+#include <cerrno>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <new>
@@ -38,11 +40,20 @@ int restore_fd(int fd, const termios &old_termios) {
     return 0;
 }
 
+/** Whoever shares the terminal can have set it to non-blocking, which is no end of it. */
+static bool wait_if_not_ready(int fd, short events) {
+    if (errno != EAGAIN && errno != EWOULDBLOCK) return false;
+    pollfd p{fd, events, 0};
+    return TEMP_FAILURE_RETRY(poll(&p, 1, -1)) > 0;
+}
+
 static int write_full(int fd, const void *buf, size_t count) {
     while (count > 0) {
         ssize_t size = write(fd, buf, count < SSIZE_MAX ? count : SSIZE_MAX);
         if (size <= 0) {
-            if (errno == EINTR)
+            if (size == 0)
+                return -1;
+            if (errno == EINTR || wait_if_not_ready(fd, POLLOUT))
                 continue;
             else
                 return -1;
@@ -63,8 +74,11 @@ struct transfer_thread_data {
 
 static void transfer(int in, int out, bool close_in, bool close_out, const std::function<void()> &function) {
     char buf[8192];
-    int len;
-    while ((len = TEMP_FAILURE_RETRY(read(in, buf, 8192))) > 0) {
+    ssize_t len;
+    while (true) {
+        len = TEMP_FAILURE_RETRY(read(in, buf, sizeof(buf)));
+        if (len < 0 && wait_if_not_ready(in, POLLIN)) continue;
+        if (len <= 0) break;
         if (write_full(out, buf, len) == -1) {
             //PLOGE("write");
             break;

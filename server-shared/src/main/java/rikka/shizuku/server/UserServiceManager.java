@@ -20,6 +20,9 @@ import android.os.IBinder;
 import android.text.format.DateUtils;
 import android.util.ArrayMap;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -269,11 +272,20 @@ public abstract class UserServiceManager {
         try {
             java.lang.Process process = Runtime.getRuntime().exec("sh");
             OutputStream os = process.getOutputStream();
-            os.write(cmd.getBytes());
+            os.write((cmd + "\necho $!\n").getBytes());
             os.flush();
             os.close();
 
+            String pid = new BufferedReader(new InputStreamReader(process.getInputStream())).readLine();
             exitCode = process.waitFor();
+            boolean failedBefore;
+            synchronized (this) {
+                failedBefore = startFailures.containsKey(key);
+            }
+            // Once it failed, the time limit of the start keeps an app that binds again and again from starting one after another.
+            if (!failedBefore && pid != null && pid.matches("[0-9]+")) {
+                record.watchStart(new File("/proc/" + pid));
+            }
         } catch (Throwable e) {
             throw new IllegalStateException(e.getMessage());
         }
